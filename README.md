@@ -119,8 +119,9 @@ Details im [Konzept](docs/KONZEPT.md). Kurz:
 3. **GPS-Index** (`vnbdigitaler geo`):
    - Stufe A: Für jede Geohash-5-Zelle die Vereinigung der `vnb_id` aller PLZ, deren `bbox` die
      Zelle schneidet. Eine sichere Obermenge, ohne zusätzliche Abfragen.
-   - Stufe B (`--stufe-b`): Zellen mit mehreren Kandidaten werden über Punktabfragen (Mitte und
-     Ecken jeder Geohash-6-Unterzelle) verfeinert. Übernommen wird nur eine Teilmenge der Stufe A.
+   - Stufe B (`--stufe-b`): Für Zellen mit mehreren Kandidaten wird je Kandidat die Rasterkachel
+     seines Niederspannungsgebiets geladen (genau eine Geohash-5-Zelle, ca. 15 m pro Pixel) und je
+     Geohash-6-Unterzelle ausgewertet. Das Ergebnis ist immer eine Teilmenge der Stufe A.
 4. **Build** (`vnbdigitaler build`): Pseudo-Datenbank v1 und SQLite.
 
 Die CSV-Dateien in [`data/`](data/) sind die Quelle der Wahrheit:
@@ -132,6 +133,7 @@ Die CSV-Dateien in [`data/`](data/) sind die Quelle der Wahrheit:
 | `plz_vnb.csv` | `plz, vnb_id` |
 | `geo_vnb.csv` | `geohash, vnb_ids` (`\|`-Liste), `stufe` (`A`/`B`) |
 | `geo_b.csv` | Zwischenstand der Stufe B je Geohash-6-Zelle |
+| `vnb_layer.csv` | `vnb_id, layer`: Kennung des Niederspannungs-Layers in vnbdigital (für Stufe B) |
 
 Vierteljährlich (und von Hand startbar) holt der Workflow
 [`crawl.yml`](.github/workflows/crawl.yml) die Daten neu und legt einen Pull Request mit einem
@@ -151,7 +153,7 @@ uv run vnbdigitaler plz --nur 91058,94469
 uv run vnbdigitaler plz             # alle PLZ, ca. 3–4 h
 uv run vnbdigitaler vnb             # Stammdaten, ca. 1,5 h
 uv run vnbdigitaler geo             # Stufe A und Zusammenführen
-uv run vnbdigitaler geo --stufe-b   # Stufe B, sehr lang, macht nach Abbruch weiter
+uv run vnbdigitaler geo --stufe-b   # Stufe B über Kacheln, ca. 6 h, macht nach Abbruch weiter
 uv run vnbdigitaler build           # nach web/public/daten
 ```
 

@@ -77,9 +77,17 @@ def crawl_plz(
     offen = [p for p in plz_liste if nur or alt[p].get("abgerufen_am", "") < schwelle]
     print(f"{len(plz_liste)} PLZ, davon {len(offen)} abzufragen", file=sys.stderr, flush=True)
 
+    layer = {r["vnb_id"]: r["layer"] for r in daten.lies(ablage.layer)}
+
     def speichern() -> None:
         daten.schreibe(ablage.plz, daten.PLZ_FELDER, (alt[p] for p in sorted(alt)))
         daten.schreibe_paare(ablage.plz_vnb, paare)
+        # Nebenprodukt: Kennung des Niederspannungs-Layers je VNB (für Stufe B über Kacheln)
+        if getattr(client, "layer", None):
+            layer.update(client.layer)
+            daten.schreibe(
+                ablage.layer, ["vnb_id", "layer"], ({"vnb_id": k, "layer": layer[k]} for k in daten.sortiert(layer))
+            )
 
     t0 = time.time()
     for n, p in enumerate(offen, 1):

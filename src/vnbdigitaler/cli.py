@@ -5,7 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import build, crawl, daten, geo
+from . import build, crawl, daten, geo, raster
 from .api import Gedrosselt
 
 
@@ -51,6 +51,12 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("geo", help="GPS-Index (Stufe A immer, Stufe B mit --stufe-b)")
     p.add_argument("--stufe-b", action="store_true", help="Zellen mit mehreren Kandidaten verfeinern")
     p.add_argument("--max-zellen", type=int, help="höchstens so viele Geohash-5-Zellen verfeinern")
+    p.add_argument(
+        "--methode",
+        choices=["kacheln", "punkte"],
+        default="kacheln",
+        help="Stufe B über Rasterkacheln (Vorgabe) oder über Punktabfragen",
+    )
 
     p = sub.add_parser("build", help="Pseudo-Datenbank v1 und SQLite bauen")
     p.add_argument("--ziel", default="web/public/daten", help="Zielverzeichnis (Vorgabe web/public/daten)")
@@ -87,7 +93,8 @@ def main(argv: list[str] | None = None) -> int:
         liste = a.nur.split(",") if a.nur else crawl.geonames_plz(a.geonames)
         bericht = crawl.crawl_plz(client, ablage, liste, alter_tage=a.alter, nur=bool(a.nur), nach_zwischenstand=hook)
     else:
-        n, hinweise = geo.crawl_b(client, ablage, max_zellen=a.max_zellen, nach_zwischenstand=hook)
+        verfeinern = raster.crawl_raster if a.methode == "kacheln" else geo.crawl_b
+        n, hinweise = verfeinern(client, ablage, max_zellen=a.max_zellen, nach_zwischenstand=hook)
         bericht = geo.baue_geo(ablage)
         bericht.hinweise += hinweise
         print(f"{n} Zellen verfeinert", file=sys.stderr)

@@ -17,9 +17,9 @@ on:
         type: boolean
         default: true
       stufe_b_zellen:
-        description: "Stufe B: höchstens so viele Geohash-5-Zellen verfeinern (0 = aus)"
+        description: "Stufe B (Kacheln): höchstens so viele geänderte Geohash-5-Zellen verfeinern (0 = aus)"
         type: string
-        default: "0"
+        default: "1500"
 
 permissions:
   contents: write
@@ -52,9 +52,9 @@ jobs:
       - name: Stammdaten für neue vnb_id
         run: uv run vnbdigitaler vnb --fehlende
 
-      - name: GPS-Index Stufe B (begrenzt)
-        if: ${{ inputs.stufe_b_zellen != '' && inputs.stufe_b_zellen != '0' }}
-        run: uv run vnbdigitaler --bericht bericht_geo_b.md geo --stufe-b --max-zellen "${{ inputs.stufe_b_zellen }}"
+      - name: GPS-Index Stufe B (nur Zellen, deren Stufe A sich geändert hat; begrenzt)
+        if: ${{ inputs.stufe_b_zellen != '0' }}
+        run: uv run vnbdigitaler --bericht bericht_geo_b.md geo --stufe-b --max-zellen "${{ inputs.stufe_b_zellen || '1500' }}"
         continue-on-error: true
 
       - name: GPS-Index Stufe A und Zusammenführen

@@ -35,11 +35,14 @@ Datenbank.
 |---|---|---|
 | `vnb_search(searchTerm)` | Treffer `POSTCODE` (mit internem `postcodeId`) und `LOCATION` (mit Koordinaten) | ja; je Suche nur etwa 5 PLZ, zum Aufzählen aller PLZ nicht geeignet |
 | `vnb_postcode(id)` mit Filter `voltageTypes: ["Niederspannung"]` | `vnbs[]._id`, dazu `bbox` der PLZ-Fläche | ja, Kern des PLZ-Index |
-| `vnb_coordinates("lat,lon")` mit gleichem Filter | `vnbs[]._id` am Punkt | ja, Kern der Stufe B |
+| `vnb_coordinates("lat,lon")` mit gleichem Filter | `vnbs[]._id` am Punkt | ja, für Einzelprüfungen |
+| `vnbs[].layerUrl` mit Filter Niederspannung | `PROXY_PARAMS` des NS-Layers je VNB | ja, Kern der Stufe B |
+| Kachel-Cache (WMS-C, EPSG:4326) | PNG-Kacheln des Netzgebiets je Layer | ja, Kern der Stufe B |
+| `vnb_vnbs` ohne Argumente | Liste aller VNB (`_id`, `name`), 814 Stück | ja, statt IDs durchprobieren |
 | `vnb_vnb(id)` | Stammdaten (Name, Website, Sitz, Spannungsebenen) | ja, IDs werden durchprobiert |
 | `vnb_postcodes(code)` (im Client `search_postcode`) | Fehler: Feld gibt es nicht mehr | nein |
 | Geoserver `VNBGeoFeatures` als WFS (Polygone) | `403 Not Authorized` | nein |
-| Geoserver als WMS | nur gecachte Rasterkacheln | nein |
+| Geoserver als WMS (frei wählbare bbox) | HTTP 400, nur rasterbündige Kacheln | über den Kachel-Cache |
 
 Es gibt Lücken: Der Punkt `49.5510,11.1101` liefert eine leere Liste.
 
@@ -71,20 +74,38 @@ die Zelle schneidet. Weil jede PLZ-Fläche in ihrer `bbox` liegt, ist der richti
 sicher dabei, solange Index 1 vollständig ist. Es kommen aber Nachbarn dazu, weil sich die
 Rechtecke überlappen.
 
-### Stufe B: Verfeinern mit Rasterpunkten
+### Stufe B: Verfeinern mit Rasterkacheln der Netzgebiete
+
+Polygone gibt es nicht, aber Rasterkacheln je Netzbetreiber (geprüft am 2026-11-29):
+
+- Mit dem Filter `voltageTypes: ["Niederspannung"]` liefert vnbdigital je VNB eine `layerUrl`,
+  deren `PROXY_PARAMS` nur das Niederspannungsgebiet enthält (Bayernwerk hat getrennte Layer für
+  HS, MS und NS). Die Kennung fällt beim PLZ-Abruf mit ab und steht in `data/vnb_layer.csv`.
+- Der Kachel-Cache unter `https://www.vnbdigital.de/mapproxy/geoserver` (GeoWebCache, WMS-C,
+  EPSG:4326) hat auf Zoomstufe 12 Kacheln von 0,0439453125° × 0,0439453125°, **genau eine
+  Geohash-5-Zelle** mit demselben Ursprung. Eine Kachel mit 256 × 256 px hat etwa 15 m pro Pixel;
+  jede Geohash-6-Unterzelle ist ein Block von 64 × 32 px.
+- Im Netzgebiet ist die Kachel grau gefüllt, außerhalb transparent, der Rand ist schwarz.
+
+Ablauf:
 
 1. Nur Zellen mit mehreren Kandidaten werden verfeinert.
-2. Für jede der 32 Geohash-6-Unterzellen (etwa 0,8 × 0,6 km) werden Mitte und Ecken über
-   `vnb_coordinates` abgefragt. Gemeinsame Ecken werden nur einmal abgefragt (Cache in
-   `data/cache/`, nicht eingecheckt).
-3. Ergebnis der Unterzelle ist die Vereinigung aller Punkte mit Treffer. Es wird **nur
-   übernommen, wenn es eine Teilmenge der Stufe A ist**. Sonst bleibt Stufe A stehen, und der
-   Bericht meldet die Zelle (Hinweis auf eine Lücke im PLZ-Index).
-4. Kein Punkt liefert etwas: Stufe A bleibt stehen (lieber zu viele als keiner).
+2. Je Kandidat aus Stufe A wird die Kachel der Zelle geladen. Eine Unterzelle bekommt jeden
+   Kandidaten, dessen Fläche dort mindestens 4 gefüllte Pixel hat. Das Ergebnis ist damit immer
+   eine **Teilmenge der Stufe A**.
+3. Hat kein Kandidat Fläche in der Unterzelle: Stufe A bleibt stehen (lieber zu viele als keiner).
+4. Fehlt für einen Kandidaten der Layer oder schlägt eine Kachel fehl, bleibt er überall dort
+   Kandidat, wo ein anderer Kandidat Fläche hat.
+
+Aufwand: rund 15.300 Zellen mit mehreren Kandidaten × etwa 2,4 Kandidaten, also rund 37.000
+Kacheln, bei 0,6 s Abstand etwa 6 Stunden. Die erste Idee mit Punktabfragen (Mitte und Ecken
+jeder Geohash-6-Unterzelle über `vnb_coordinates`) hätte rund 1 Mio. Abfragen gebraucht, etwa
+7 Tage, und kleine Netzgebiete zwischen den Punkten übersehen. Sie steht als
+`--methode punkte` noch zur Verfügung.
 
 Fertige Unterzellen stehen in `data/geo_b.csv` (mit den Kandidaten aus Stufe A, gegen die sie
-geprüft wurden). Ändert sich Stufe A für eine Zelle, wird sie neu verfeinert. So muss der lange
-Lauf nur einmal sein.
+geprüft wurden), ausgewertete Kacheln in `data/cache/kacheln.csv` (nicht eingecheckt). Ändert
+sich Stufe A für eine Zelle, wird sie neu verfeinert.
 
 ### Ablage und Abfrage
 

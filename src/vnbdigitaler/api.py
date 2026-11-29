@@ -12,6 +12,8 @@ from . import __version__
 USER_AGENT = f"vnbdigitaler/{__version__} (+https://github.com/the78mole/vnbdigitaler)"
 SPANNUNG = ["Niederspannung"]
 
+KACHEL_URL = "https://www.vnbdigital.de/mapproxy/geoserver"
+
 VNB_QUERY = """query ($id: ID!) { vnb_vnb(id: $id) { ... on vnb_VNB {
   _id name types website postcode city address phone contact publicRequired
   services { type { type } activated options } } } }"""
@@ -31,6 +33,7 @@ class Gedrosselt(VNBDigitalClient):
         self.abstand = abstand
         self.versuche = versuche
         self.anzahl = 0
+        self.layer: dict[str, str] = {}  # vnb_id → PROXY_PARAMS des Niederspannungs-Layers (Nebenprodukt)
         self._letzte = 0.0
         self._sitzung = requests.Session()
         self._sitzung.headers.update({"User-Agent": USER_AGENT, "Content-Type": "application/json"})
@@ -80,12 +83,53 @@ class Gedrosselt(VNBDigitalClient):
         for t in treffer:
             d = self.search_by_postcode(t.id, voltage_types=SPANNUNG) or {}
             ids |= {str(v["_id"]) for v in d.get("vnbs") or []}
+            for v in d.get("vnbs") or []:
+                if "PROXY_PARAMS=" in (v.get("layerUrl") or ""):
+                    self.layer[str(v["_id"])] = v["layerUrl"].split("PROXY_PARAMS=", 1)[1].split("&")[0]
             ort = ort or t.subtitle or d.get("name") or ""
             b = d.get("bbox")
             if b and len(b) == 4:
                 b = [float(x) for x in b]
                 box = b if box is None else [min(box[0], b[0]), min(box[1], b[1]), max(box[2], b[2]), max(box[3], b[3])]
         return ort, box, ids
+
+    def kachel(self, layer: str, box: tuple[float, float, float, float], pixel: int = 256) -> bytes:
+        """PNG-Kachel des Netzgebiets (WMS-C über GeoWebCache, EPSG:4326, rasterbündig).
+
+        `box` muss eine Kachel des GWC-Rasters sein (z. B. eine Geohash-5-Zelle bei 256 px),
+        sonst antwortet der Cache mit HTTP 400.
+        """
+        w, s, o, n = box
+        params = {
+            "LAYERS": "vnbdigital:VNBGeoFeatures",
+            "PROXY_PARAMS": layer,
+            "SERVICE": "WMS",
+            "VERSION": "1.1.1",
+            "REQUEST": "GetMap",
+            "STYLES": "",
+            "FORMAT": "image/png",
+            "TRANSPARENT": "true",
+            "SRS": "EPSG:4326",
+            "BBOX": f"{w!r},{s!r},{o!r},{n!r}",
+            "WIDTH": str(pixel),
+            "HEIGHT": str(pixel),
+        }
+        for versuch in range(self.versuche):
+            self._warten()
+            self.anzahl += 1
+            try:
+                r = self._sitzung.get(KACHEL_URL, params=params, timeout=self.timeout)
+                if r.status_code == 429 or r.status_code >= 500:
+                    raise requests.HTTPError(f"HTTP {r.status_code}")
+                r.raise_for_status()
+                if not r.headers.get("Content-Type", "").startswith("image/png"):
+                    raise RuntimeError(f"keine PNG-Kachel: {r.headers.get('Content-Type')}")
+                return r.content
+            except requests.RequestException as e:
+                if versuch == self.versuche - 1:
+                    raise ConnectionError(f"Kachel nicht erreichbar: {e}") from e
+                time.sleep(10 * 2**versuch)
+        raise AssertionError("unerreichbar")  # pragma: no cover
 
     def punkt(self, lat: float, lon: float) -> set[str]:
         d = self.search_by_coordinates(f"{lat:.6f},{lon:.6f}", voltage_types=SPANNUNG) or {}
