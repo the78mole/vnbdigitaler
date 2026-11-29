@@ -148,6 +148,10 @@ Die CSV-Dateien in [`data/`](data/) sind die Quelle der Wahrheit:
 | `geo_vnb.csv` | `geohash, vnb_ids` (`\|`-Liste), `stufe` (`A`/`B`) |
 | `gebiete/<vnb_id>.geojson` | Netzgebiet (Niederspannung) je VNB |
 
+Nur die Netzgebiete und den GPS-Index erneuert der von Hand startbare Workflow
+[`gebiete.yml`](.github/workflows/gebiete.yml) (Polygon-Abruf etwa 35 Minuten, dann Stufe B,
+Tests und ein Pull Request).
+
 Vierteljährlich (und von Hand startbar) holt der Workflow
 [`crawl.yml`](.github/workflows/crawl.yml) die Daten neu und legt einen Pull Request mit einem
 Bericht über neue, weggefallene und geänderte Zuordnungen an. Nach dem Merge baut
