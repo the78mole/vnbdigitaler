@@ -38,9 +38,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     sub = ap.add_subparsers(dest="befehl", required=True)
 
-    p = sub.add_parser("vnb", help="Stammdaten: IDs durchprobieren")
+    p = sub.add_parser("vnb", help="Stammdaten aller VNB (Liste aus vnb_vnbs)")
+    p.add_argument("--alter", type=int, default=80, help="VNB neu abfragen, wenn älter als so viele Tage")
+    p.add_argument("--scan", action="store_true", help="statt der Liste die IDs 1..--bis durchprobieren")
     p.add_argument("--bis", type=int, default=9000)
-    p.add_argument("--alter", type=int, default=90, help="Scan neu beginnen, wenn älter als so viele Tage")
     p.add_argument("--fehlende", action="store_true", help="nur vnb_id aus plz_vnb.csv, die in vnb.csv fehlen")
 
     p = sub.add_parser("plz", help="PLZ-Index")
@@ -85,7 +86,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     client = Gedrosselt(abstand=a.abstand)
-    if a.befehl == "vnb":
+    if a.befehl == "vnb" and not a.scan and not a.fehlende:
+        bericht = crawl.crawl_vnb_liste(client, ablage, alter_tage=a.alter, nach_zwischenstand=hook)
+    elif a.befehl == "vnb":
         bericht = crawl.crawl_vnb(
             client, ablage, bis=a.bis, alter_tage=a.alter, nur_fehlende=a.fehlende, nach_zwischenstand=hook
         )

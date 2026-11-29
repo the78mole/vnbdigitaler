@@ -112,3 +112,26 @@ def test_vnb_links_und_kontakt():
         {"_id": 1, "services": [{"type": {"type": "link"}, "activated": False, "options": {"link": "x"}}]}, ""
     )
     assert z2["netzanschluss_url"] == "" and z2["veroeffentlichungspflichtig"] == ""
+
+
+class ListenClient(FakeClient):
+    def __init__(self, liste, **kw):
+        super().__init__(**kw)
+        self.liste = liste
+
+    def alle_vnb(self):
+        self.anzahl += 1
+        return self.liste
+
+
+def test_vnb_liste(ablage):
+    daten.schreibe(ablage.vnb, daten.VNB_FELDER, [{"vnb_id": "4", "name": "weg"}, {"vnb_id": "5", "name": "benutzt"}])
+    daten.schreibe_paare(ablage.plz_vnb, {"91058": {"5", "abcDEF"}})
+    vnb = {"179": _v("179", "ESTW"), "abcDEF": _v("abcDEF", "Neu")}
+    b = crawl.crawl_vnb_liste(ListenClient(["179", "abcDEF"], vnb=vnb), ablage, zwischenstand=1)
+    assert [r["vnb_id"] for r in daten.lies(ablage.vnb)] == ["5", "179", "abcDEF"]
+    assert any("5" in h for h in b.hinweise)
+    # zweiter Lauf: alles frisch, nur die Liste wird abgefragt
+    c = ListenClient(["179", "abcDEF"], vnb=vnb)
+    crawl.crawl_vnb_liste(c, ablage)
+    assert c.anzahl == 1  # nur die Liste

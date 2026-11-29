@@ -147,6 +147,61 @@ def _vnb_zeile(v: dict, stand: str) -> dict[str, str]:
     }
 
 
+def crawl_vnb_liste(
+    client,
+    ablage: daten.Ablage,
+    alter_tage: int = 80,
+    zwischenstand: int = 100,
+    nach_zwischenstand: Callable[[], None] | None = None,
+) -> Bericht:
+    """Holt die Liste aller VNB (`vnb_vnbs`, eine Abfrage) und die Stammdaten jedes VNB.
+
+    Abgefragt wird jede vnb_id, deren abgerufen_am älter als alter_tage ist (so geht es nach
+    einem Abbruch weiter), dazu jede vnb_id aus plz_vnb.csv, die in vnb.csv fehlt. Was nicht mehr
+    in der Liste steht, fällt aus vnb.csv heraus, außer es wird noch in plz_vnb.csv benutzt.
+    """
+    stand = heute()
+    bericht = Bericht.vorher(ablage)
+    zeilen = {r["vnb_id"]: r for r in daten.lies(ablage.vnb)}
+    benutzt = {v for ids in daten.lies_paare(ablage.plz_vnb).values() for v in ids}
+    liste = set(client.alle_vnb())
+    schwelle = grenze(alter_tage)
+    ids = daten.sortiert(
+        {i for i in liste if zeilen.get(i, {}).get("abgerufen_am", "") < schwelle} | (benutzt - set(zeilen))
+    )
+    print(f"{len(liste)} VNB in vnbdigital, {len(ids)} abzufragen", file=sys.stderr, flush=True)
+
+    def speichern() -> None:
+        daten.schreibe(ablage.vnb, daten.VNB_FELDER, (zeilen[k] for k in daten.sortiert(zeilen)))
+
+    t0 = time.time()
+    for n, i in enumerate(ids, 1):
+        try:
+            v = client.vnb(i)
+        except ConnectionError as e:
+            bericht.fehler.append(f"vnb_id {i}: {e}")
+            continue
+        if v:
+            zeilen[str(v["_id"])] = _vnb_zeile(v, stand)
+        else:
+            bericht.hinweise.append(f"vnb_id {i}: keine Stammdaten")
+        if n % zwischenstand == 0:
+            speichern()
+            _fortschritt(n, len(ids), t0, "VNB")
+            if nach_zwischenstand:
+                nach_zwischenstand()
+    if liste and not bericht.fehler:
+        for k in list(zeilen):
+            if k not in liste:
+                if k in benutzt:
+                    bericht.hinweise.append(f"vnb_id {k} nicht mehr in vnbdigital, aber in plz_vnb.csv benutzt")
+                else:
+                    del zeilen[k]
+    speichern()
+    bericht.nachher(ablage)
+    return bericht
+
+
 def crawl_vnb(
     client,
     ablage: daten.Ablage,
@@ -156,7 +211,7 @@ def crawl_vnb(
     nur_fehlende: bool = False,
     nach_zwischenstand: Callable[[], None] | None = None,
 ) -> Bericht:
-    """Probiert die IDs 1..bis durch (vnbdigital bietet keine Liste) und aktualisiert vnb.csv.
+    """Probiert die IDs 1..bis durch und aktualisiert vnb.csv (Ersatz, falls `vnb_vnbs` ausfällt).
 
     Zusätzlich werden alle vnb_id aus plz_vnb.csv abgefragt, die in vnb.csv fehlen.
     Der Scan-Stand liegt in data/cache/vnb_scan.json; nach einem Abbruch geht es dort weiter.

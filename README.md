@@ -111,8 +111,8 @@ Tabellen: `vnb`, `plz`, `plz_vnb`, `geo_vnb`, `meta`, dazu die Sicht `plz_netzbe
 
 Details im [Konzept](docs/KONZEPT.md). Kurz:
 
-1. **Stammdaten** (`vnbdigitaler vnb`): vnbdigital bietet keine Liste aller Netzbetreiber, deshalb
-   werden die IDs durchprobiert.
+1. **Stammdaten** (`vnbdigitaler vnb`): Die Liste aller Netzbetreiber kommt aus `vnb_vnbs`
+   (eine Abfrage), danach je VNB die Stammdaten. `--scan` probiert stattdessen die IDs durch.
 2. **PLZ-Index** (`vnbdigitaler plz`): Jede PLZ aus GeoNames wird in vnbdigital gesucht; für jeden
    Treffer kommen die Netzbetreiber (Niederspannung) und das umschließende Rechteck (`bbox`) der
    PLZ-Fläche.
@@ -151,7 +151,7 @@ uv sync
 uv run pytest --cov                 # Tests ohne Netz, inkl. Datenprüfung und Stichproben
 uv run vnbdigitaler plz --nur 91058,94469
 uv run vnbdigitaler plz             # alle PLZ, ca. 3–4 h
-uv run vnbdigitaler vnb             # Stammdaten, ca. 1,5 h
+uv run vnbdigitaler vnb             # Stammdaten aller ca. 800 VNB, ca. 10 min
 uv run vnbdigitaler geo             # Stufe A und Zusammenführen
 uv run vnbdigitaler geo --stufe-b   # Stufe B über Kacheln, ca. 6 h, macht nach Abbruch weiter
 uv run vnbdigitaler build           # nach web/public/daten

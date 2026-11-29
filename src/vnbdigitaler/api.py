@@ -70,6 +70,10 @@ class Gedrosselt(VNBDigitalClient):
 
     # --- schmale Helfer, auf die die Crawler aufbauen -------------------------------------
 
+    def alle_vnb(self) -> list[str]:
+        """Alle vnb_id, die vnbdigital kennt (eine Abfrage)."""
+        return [str(v["_id"]) for v in self._execute("{ vnb_vnbs { _id } }").get("vnb_vnbs") or []]
+
     def vnb(self, vnb_id: str) -> dict[str, Any] | None:
         try:
             return self._execute(VNB_QUERY, {"id": str(vnb_id)}).get("vnb_vnb")
