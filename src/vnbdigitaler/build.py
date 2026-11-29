@@ -127,8 +127,8 @@ CREATE TABLE geo_vnb (
 CREATE INDEX plz_vnb_vnb ON plz_vnb(vnb_id);
 CREATE INDEX geo_vnb_vnb ON geo_vnb(vnb_id);
 CREATE VIEW plz_netzbetreiber AS
-  SELECT p.plz, p.ort AS plz_ort, v.vnb_id, v.name, v.website
-  FROM plz_vnb p JOIN vnb v USING (vnb_id) JOIN plz USING (plz);
+  SELECT pv.plz, p.ort AS plz_ort, v.vnb_id, v.name, v.website
+  FROM plz_vnb pv JOIN vnb v ON v.vnb_id = pv.vnb_id JOIN plz p ON p.plz = pv.plz;
 """
 
 

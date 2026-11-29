@@ -46,7 +46,7 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101"]  # assert ist in pytest das Mittel der Wahl
+"tests/**" = ["S101", "E501"]  # assert ist in pytest das Mittel der Wahl; Testdaten dürfen lang sein
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
