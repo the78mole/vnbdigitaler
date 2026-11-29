@@ -78,11 +78,6 @@ class Ablage:
         return self.wurzel / "geo_b.csv"
 
     @property
-    def layer(self) -> Path:
-        """vnb_id → Kennung des Niederspannungs-Layers in vnbdigital (für die Rasterkacheln)."""
-        return self.wurzel / "vnb_layer.csv"
-
-    @property
     def cache(self) -> Path:
         """Nicht eingecheckt: Punktabfragen und Scan-Stand."""
         return self.wurzel / "cache"

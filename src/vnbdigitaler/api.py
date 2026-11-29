@@ -35,7 +35,6 @@ class Gedrosselt(VNBDigitalClient):
         self.abstand = abstand
         self.versuche = versuche
         self.anzahl = 0
-        self.layer: dict[str, str] = {}  # vnb_id → PROXY_PARAMS des Niederspannungs-Layers (Nebenprodukt)
         self._letzte = 0.0
         self._sitzung = requests.Session()
         self._sitzung.headers.update({"User-Agent": USER_AGENT, "Content-Type": "application/json"})
@@ -89,9 +88,6 @@ class Gedrosselt(VNBDigitalClient):
         for t in treffer:
             d = self.search_by_postcode(t.id, voltage_types=SPANNUNG) or {}
             ids |= {str(v["_id"]) for v in d.get("vnbs") or []}
-            for v in d.get("vnbs") or []:
-                if "PROXY_PARAMS=" in (v.get("layerUrl") or ""):
-                    self.layer[str(v["_id"])] = v["layerUrl"].split("PROXY_PARAMS=", 1)[1].split("&")[0]
             ort = ort or t.subtitle or d.get("name") or ""
             b = d.get("bbox")
             if b and len(b) == 4:

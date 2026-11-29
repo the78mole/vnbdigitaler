@@ -9,7 +9,6 @@ authors = [{ name = "Daniel Glaser (the78mole)" }]
 requires-python = ">=3.12"
 dependencies = [
     "mapbox-vector-tile>=2.2.0",
-    "pillow>=13.0.0",
     "shapely>=2.2.0",
     "vnbdigital-client>=0.4.15",
 ]

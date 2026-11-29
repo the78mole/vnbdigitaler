@@ -5,7 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import build, crawl, daten, gebiete, geo, raster
+from . import build, crawl, daten, gebiete, geo
 from .api import Gedrosselt
 
 
@@ -54,13 +54,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--nur", help="nur diese vnb_id, durch Komma getrennt")
 
     p = sub.add_parser("geo", help="GPS-Index (Stufe A immer, Stufe B mit --stufe-b)")
-    p.add_argument("--stufe-b", action="store_true", help="Zellen mit mehreren Kandidaten verfeinern")
-    p.add_argument("--max-zellen", type=int, help="höchstens so viele Geohash-5-Zellen verfeinern")
     p.add_argument(
-        "--methode",
-        choices=["gebiete", "kacheln", "punkte"],
-        default="gebiete",
-        help="Stufe B aus den Netzgebiet-Polygonen (Vorgabe, ohne Abfragen), Rasterkacheln oder Punkten",
+        "--stufe-b", action="store_true", help="Zellen mit mehreren Kandidaten aus den Netzgebieten verfeinern"
     )
 
     p = sub.add_parser("build", help="Pseudo-Datenbank v1 und SQLite bauen")
@@ -89,7 +84,7 @@ def main(argv: list[str] | None = None) -> int:
         _ausgabe(geo.baue_geo(ablage), a.bericht)
         return 0
 
-    if a.befehl == "geo" and a.methode == "gebiete":
+    if a.befehl == "geo":
         n, hinweise = gebiete.stufe_b_aus_gebieten(ablage)
         bericht = geo.baue_geo(ablage)
         bericht.hinweise += hinweise
@@ -113,15 +108,9 @@ def main(argv: list[str] | None = None) -> int:
         bericht = crawl.crawl_vnb(
             client, ablage, bis=a.bis, alter_tage=a.alter, nur_fehlende=a.fehlende, nach_zwischenstand=hook
         )
-    elif a.befehl == "plz":
+    else:
         liste = a.nur.split(",") if a.nur else crawl.geonames_plz(a.geonames)
         bericht = crawl.crawl_plz(client, ablage, liste, alter_tage=a.alter, nur=bool(a.nur), nach_zwischenstand=hook)
-    else:
-        verfeinern = raster.crawl_raster if a.methode == "kacheln" else geo.crawl_b
-        n, hinweise = verfeinern(client, ablage, max_zellen=a.max_zellen, nach_zwischenstand=hook)
-        bericht = geo.baue_geo(ablage)
-        bericht.hinweise += hinweise
-        print(f"{n} Zellen verfeinert", file=sys.stderr)
     print(f"{client.anzahl} Abfragen an vnbdigital", file=sys.stderr)
     _ausgabe(bericht, a.bericht)
     return 1 if bericht.fehler else 0

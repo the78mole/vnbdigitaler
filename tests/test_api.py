@@ -88,3 +88,47 @@ def test_helfer(client):
     assert client._sitzung.payloads[3]["variables"]["filter"]["voltageTypes"] == ["Niederspannung"]
     assert client.vnb("2") is None
     assert client.vnb("179")["name"] == "ESTW"
+
+
+class BinAntwort(Antwort):
+    def __init__(self, status=200, inhalt=b"", typ="application/vnd.mapbox-vector-tile"):
+        super().__init__(status)
+        self.content = inhalt
+        self.headers = {"Content-Type": typ}
+
+
+class GetSitzung(Sitzung):
+    def get(self, url, params, timeout):
+        self.payloads.append(params)
+        a = self.antworten.pop(0)
+        if isinstance(a, Exception):
+            raise a
+        return a
+
+
+def test_vektorkachel_und_karte(client):
+    client._sitzung = GetSitzung(
+        [
+            BinAntwort(503),
+            BinAntwort(200, b"MVT"),
+            BinAntwort(200, b"<html>", typ="text/html"),
+        ]
+    )
+    assert client.vektorkachel("PP", (1.0, 2.0, 3.0, 4.0)) == b"MVT"
+    p = client._sitzung.payloads[-1]
+    assert p["SRS"] == "EPSG:900913" and p["PROXY_PARAMS"] == "PP" and p["BBOX"] == "1.0,2.0,3.0,4.0"
+    with pytest.raises(RuntimeError):
+        client.vektorkachel("PP", (1.0, 2.0, 3.0, 4.0))
+    client._sitzung = GetSitzung([requests.ConnectionError("x")] * 3)
+    with pytest.raises(ConnectionError):
+        client.kachel("PP", (0, 0, 1, 1))
+    client._sitzung = Sitzung(
+        [
+            Antwort(200, {"data": {"vnb_vnb": {"_id": "179", "layerUrl": "u?PROXY_PARAMS=x", "bbox": [1, 2, 3, 4]}}}),
+            Antwort(200, {"errors": [{"message": "nein"}]}),
+            Antwort(200, {"data": {"vnb_vnbs": [{"_id": "1"}, {"_id": "abc"}]}}),
+        ]
+    )
+    assert client.vnb_karte("179")["bbox"] == [1, 2, 3, 4]
+    assert client.vnb_karte("0") is None
+    assert client.alle_vnb() == ["1", "abc"]

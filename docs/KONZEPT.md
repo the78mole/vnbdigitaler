@@ -36,8 +36,8 @@ Datenbank.
 | `vnb_search(searchTerm)` | Treffer `POSTCODE` (mit internem `postcodeId`) und `LOCATION` (mit Koordinaten) | ja; je Suche nur etwa 5 PLZ, zum Aufzählen aller PLZ nicht geeignet |
 | `vnb_postcode(id)` mit Filter `voltageTypes: ["Niederspannung"]` | `vnbs[]._id`, dazu `bbox` der PLZ-Fläche | ja, Kern des PLZ-Index |
 | `vnb_coordinates("lat,lon")` mit gleichem Filter | `vnbs[]._id` am Punkt | ja, für Einzelprüfungen |
-| `vnbs[].layerUrl` mit Filter Niederspannung | `PROXY_PARAMS` des NS-Layers je VNB | ja, Kern der Stufe B |
-| Kachel-Cache (WMS-C, EPSG:4326) | PNG-Kacheln des Netzgebiets je Layer | ja, Kern der Stufe B |
+| `vnb_vnb { layerUrl bbox }` | Kartenlayer aller Spannungsebenen des VNB, bbox | ja, für die Netzgebiete |
+| Kachel-Cache als Mapbox Vector Tile (EPSG:900913) | Netzgebiet-Polygone je Kachel mit `vnbId` und `voltageTypes` | ja, Kern der Netzgebiete und der Stufe B |
 | `vnb_vnbs` ohne Argumente | Liste aller VNB (`_id`, `name`), 814 Stück | ja, statt IDs durchprobieren |
 | `vnb_vnb(id)` | Stammdaten (Name, Website, Sitz, Spannungsebenen) | ja, IDs werden durchprobiert |
 | `vnb_postcodes(code)` (im Client `search_postcode`) | Fehler: Feld gibt es nicht mehr | nein |
@@ -65,7 +65,8 @@ alle 50 PLZ und macht nach einem Abbruch weiter. Zwei Abfragen je PLZ, bei 0,6 s
 
 ## Index 2: GPS → `vnb_id`
 
-Polygone gibt es nicht. Der Index entsteht deshalb in zwei Stufen auf einem Geohash-Raster.
+Der Index entsteht in zwei Stufen auf einem Geohash-Raster: Stufe A aus den PLZ-Rechtecken, Stufe B
+aus den Netzgebiet-Polygonen.
 
 ### Stufe A: Obermenge aus den PLZ-Flächen (ohne Abfragen)
 
@@ -74,38 +75,41 @@ die Zelle schneidet. Weil jede PLZ-Fläche in ihrer `bbox` liegt, ist der richti
 sicher dabei, solange Index 1 vollständig ist. Es kommen aber Nachbarn dazu, weil sich die
 Rechtecke überlappen.
 
-### Stufe B: Verfeinern mit Rasterkacheln der Netzgebiete
+### Netzgebiete als Polygone
 
-Polygone gibt es nicht, aber Rasterkacheln je Netzbetreiber (geprüft am 2026-11-29):
+Einen Polygon-Export bietet vnbdigital nicht an, und der WFS antwortet mit 403. Die Karte auf
+vnbdigital.de lädt den Layer `VNBGeoFeatures` aber nicht nur als Bild, sondern auch als
+**Mapbox Vector Tile** (WMS-C über den Kachel-Cache `https://www.vnbdigital.de/mapproxy/geoserver`,
+`FORMAT=application/vnd.mapbox-vector-tile`, `SRS=EPSG:900913`, rasterbündige XYZ-Kacheln).
+Jedes Feature trägt `properties.vnbId`, `properties.voltageTypes` und die Fläche.
 
-- Mit dem Filter `voltageTypes: ["Niederspannung"]` liefert vnbdigital je VNB eine `layerUrl`,
-  deren `PROXY_PARAMS` nur das Niederspannungsgebiet enthält (Bayernwerk hat getrennte Layer für
-  HS, MS und NS). Die Kennung fällt beim PLZ-Abruf mit ab und steht in `data/vnb_layer.csv`.
-- Der Kachel-Cache unter `https://www.vnbdigital.de/mapproxy/geoserver` (GeoWebCache, WMS-C,
-  EPSG:4326) hat auf Zoomstufe 12 Kacheln von 0,0439453125° × 0,0439453125°, **genau eine
-  Geohash-5-Zelle** mit demselben Ursprung. Eine Kachel mit 256 × 256 px hat etwa 15 m pro Pixel;
-  jede Geohash-6-Unterzelle ist ein Block von 64 × 32 px.
-- Im Netzgebiet ist die Kachel grau gefüllt, außerhalb transparent, der Rand ist schwarz.
+`vnbdigitaler gebiete` holt je VNB die `layerUrl` und `bbox` (`vnb_vnb`), lädt die Vektorkacheln
+über die bbox auf Zoomstufe 10 (4096 Einheiten je Kachel, etwa 6–10 m), behält die Features mit
+Niederspannung, vereinigt die Kachelstücke und speichert das Ergebnis vereinfacht (etwa 5 m) als
+`data/gebiete/<vnb_id>.geojson`. Für alle rund 800 VNB mit Niederspannung dauert das etwa
+35 Minuten (geprüft am 2026-11-29).
 
-Ablauf:
+Veröffentlicht werden die Polygone als `daten/v1/gebiet/<vnb_id>.geojson`, dazu das Verzeichnis
+`daten/v1/gebiete.json` mit `vnb_id`, `name`, `bbox` und Pfad. Ein Client filtert über die bbox
+vor und prüft nur die passenden Polygone (Punkt-in-Polygon). In der SQLite steht dasselbe in der
+Tabelle `gebiet` mit Index auf der bbox.
 
-1. Nur Zellen mit mehreren Kandidaten werden verfeinert.
-2. Je Kandidat aus Stufe A wird die Kachel der Zelle geladen. Eine Unterzelle bekommt jeden
-   Kandidaten, dessen Fläche dort mindestens 4 gefüllte Pixel hat. Das Ergebnis ist damit immer
-   eine **Teilmenge der Stufe A**.
-3. Hat kein Kandidat Fläche in der Unterzelle: Stufe A bleibt stehen (lieber zu viele als keiner).
-4. Fehlt für einen Kandidaten der Layer oder schlägt eine Kachel fehl, bleibt er überall dort
-   Kandidat, wo ein anderer Kandidat Fläche hat.
+### Stufe B: Verfeinern mit den Polygonen
 
-Aufwand: rund 15.300 Zellen mit mehreren Kandidaten × etwa 2,4 Kandidaten, also rund 37.000
-Kacheln, bei 0,6 s Abstand etwa 6 Stunden. Die erste Idee mit Punktabfragen (Mitte und Ecken
-jeder Geohash-6-Unterzelle über `vnb_coordinates`) hätte rund 1 Mio. Abfragen gebraucht, etwa
-7 Tage, und kleine Netzgebiete zwischen den Punkten übersehen. Sie steht als
-`--methode punkte` noch zur Verfügung.
+1. Nur Geohash-5-Zellen mit mehreren Kandidaten werden verfeinert.
+2. Jede der 32 Geohash-6-Unterzellen wird lokal mit den Polygonen geschnitten. Ein Netzgebiet
+   zählt, wenn es mindestens 2 % der Unterzelle bedeckt (gegen Randrauschen).
+3. Übernommen wird nur, was auch in Stufe A Kandidat ist (**Teilmenge der Stufe A**). Polygone
+   anderer VNB meldet der Bericht als Hinweis auf eine Lücke im PLZ-Index.
+4. Hat kein Kandidat Fläche in der Unterzelle: Stufe A bleibt stehen (lieber zu viele als keiner).
+5. Hat ein Kandidat kein Polygon, bleibt er überall dort Kandidat, wo ein anderer Fläche hat.
 
-Fertige Unterzellen stehen in `data/geo_b.csv` (mit den Kandidaten aus Stufe A, gegen die sie
-geprüft wurden), ausgewertete Kacheln in `data/cache/kacheln.csv` (nicht eingecheckt). Ändert
-sich Stufe A für eine Zelle, wird sie neu verfeinert.
+Die Ergebnisse je Unterzelle stehen in `data/geo_b.csv`. Stufe B braucht keine Abfragen und ist in
+wenigen Minuten neu gerechnet.
+
+Verworfen: Punktabfragen (Mitte und Ecken jeder Geohash-6-Unterzelle über `vnb_coordinates`)
+hätten rund 1 Mio. Abfragen gebraucht, etwa 7 Tage, und kleine Netzgebiete übersehen.
+Rasterkacheln (PNG) je Kandidat und Zelle hätten rund 37.000 Abfragen gebraucht, etwa 6 Stunden.
 
 ### Ablage und Abfrage
 

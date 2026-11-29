@@ -3,21 +3,15 @@
 Stufe A: Für jede Geohash-5-Zelle die Vereinigung der vnb_id aller PLZ, deren bbox die Zelle
 schneidet. Weil jede PLZ-Fläche in ihrer bbox liegt, ist das eine sichere Obermenge.
 
-Stufe B: Nur Zellen mit mehreren Kandidaten werden verfeinert. Für jede Geohash-6-Unterzelle
-werden Mitte und Ecken abgefragt. Das Ergebnis (Vereinigung der Punkte mit Treffer) wird nur
+Stufe B (siehe gebiete.py): Nur Zellen mit mehreren Kandidaten werden verfeinert, indem ihre
+Geohash-6-Unterzellen mit den Netzgebiet-Polygonen geschnitten werden. Das Ergebnis wird nur
 übernommen, wenn es eine Teilmenge von Stufe A ist. Ohne Treffer bleibt Stufe A stehen.
 
 Abfrage eines Punktes: Geohash-6 bilden, nachsehen, sonst Geohash-5.
 """
 
-import csv
-import sys
-import time
-from collections.abc import Callable
-
 from . import daten, geohash
 from .bericht import Bericht
-from .crawl import _fortschritt, heute
 
 # Deutschland mit etwas Rand (Zellen an der Grenze ragen hinaus)
 DE_BBOX = (5.7, 47.1, 15.2, 55.2)
@@ -43,41 +37,6 @@ def stufe_a(ablage: daten.Ablage) -> dict[str, set[str]]:
     return zellen
 
 
-def punkte(gh6: str) -> list[tuple[float, float]]:
-    """Mitte und vier Ecken einer Zelle, gerundet (gemeinsame Ecken werden so nur einmal abgefragt)."""
-    w, s, o, n = geohash.bbox(gh6)
-    roh = [((s + n) / 2, (w + o) / 2), (s, w), (s, o), (n, w), (n, o)]
-    return [(round(lat, 6), round(lon, 6)) for lat, lon in roh]
-
-
-class Punktcache:
-    """Ergebnisse von Punktabfragen in data/cache/punkte.csv (nicht eingecheckt)."""
-
-    def __init__(self, ablage: daten.Ablage) -> None:
-        self.pfad = ablage.cache / "punkte.csv"
-        self.werte: dict[tuple[float, float], frozenset[str]] = {}
-        if self.pfad.exists():
-            with self.pfad.open(encoding="utf-8") as f:
-                for lat, lon, ids in csv.reader(f):
-                    self.werte[(float(lat), float(lon))] = frozenset(daten.liste(ids))
-        self.pfad.parent.mkdir(parents=True, exist_ok=True)
-        self._datei = self.pfad.open("a", encoding="utf-8", newline="")
-        self._w = csv.writer(self._datei, lineterminator="\n")
-
-    def hole(self, client, lat: float, lon: float) -> frozenset[str]:
-        k = (lat, lon)
-        if k not in self.werte:
-            self.werte[k] = frozenset(client.punkt(lat, lon))
-            self._w.writerow([f"{lat:.6f}", f"{lon:.6f}", daten.text(self.werte[k])])
-        return self.werte[k]
-
-    def flush(self) -> None:
-        self._datei.flush()
-
-    def close(self) -> None:
-        self._datei.close()
-
-
 def verfeinern(ids_a: set[str], ergebnisse: list[frozenset[str]]) -> tuple[list[str], str]:
     """Regel für eine Geohash-6-Zelle: (Liste, Stufe)."""
     treffer = [e for e in ergebnisse if e]
@@ -87,78 +46,6 @@ def verfeinern(ids_a: set[str], ergebnisse: list[frozenset[str]]) -> tuple[list[
     if vereinigung <= ids_a:
         return daten.sortiert(vereinigung), "B"
     return daten.sortiert(ids_a), "A"
-
-
-def crawl_b(
-    client,
-    ablage: daten.Ablage,
-    max_zellen: int | None = None,
-    zwischenstand: int = 20,
-    nach_zwischenstand: Callable[[], None] | None = None,
-) -> tuple[int, list[str]]:
-    """Stufe B für alle Geohash-5-Zellen mit mehreren Kandidaten, die noch nicht verfeinert sind.
-
-    Fertige Geohash-6-Zellen stehen in data/geo_b.csv. Eine Zelle wird neu verfeinert, wenn sich
-    ihre Kandidaten aus Stufe A geändert haben. Gibt (verfeinerte Zellen, Hinweise) zurück.
-    """
-    a = stufe_a(ablage)
-    fertig = {r["geohash"]: r for r in daten.lies(ablage.geo_b)}
-    stand = heute()
-    hinweise: list[str] = []
-
-    def aktuell(gh5: str) -> bool:
-        kinder = [fertig.get(k) for k in geohash.kinder(gh5)]
-        return all(k and k.get("a_ids", daten.text(a[gh5])) == daten.text(a[gh5]) for k in kinder)
-
-    offen = sorted(g for g, ids in a.items() if len(ids) > 1 and not aktuell(g))
-    if max_zellen is not None:
-        offen = offen[:max_zellen]
-    print(
-        f"{sum(len(v) > 1 for v in a.values())} Zellen mit mehreren Kandidaten, {len(offen)} offen",
-        file=sys.stderr,
-        flush=True,
-    )
-
-    felder = [*daten.GEO_B_FELDER, "a_ids"]
-
-    def speichern() -> None:
-        daten.schreibe(ablage.geo_b, felder, (fertig[k] for k in sorted(fertig)))
-
-    cache = Punktcache(ablage)
-    t0 = time.time()
-    try:
-        for n, gh5 in enumerate(offen, 1):
-            for gh6 in geohash.kinder(gh5):
-                try:
-                    erg = [cache.hole(client, lat, lon) for lat, lon in punkte(gh6)]
-                except (ConnectionError, RuntimeError) as e:
-                    hinweise.append(f"{gh6}: {e}")
-                    continue
-                treffer = [e for e in erg if e]
-                vereinigung = set().union(*treffer) if treffer else set()
-                if vereinigung and not vereinigung <= a[gh5]:
-                    hinweise.append(
-                        f"{gh6}: Punktabfrage {daten.text(vereinigung)} nicht in Stufe A "
-                        f"{daten.text(a[gh5])}, Stufe A bleibt"
-                    )
-                fertig[gh6] = {
-                    "geohash": gh6,
-                    "vnb_ids": daten.text(vereinigung),
-                    "punkte": len(erg),
-                    "treffer": len(treffer),
-                    "abgerufen_am": stand,
-                    "a_ids": daten.text(a[gh5]),
-                }
-            if n % zwischenstand == 0:
-                cache.flush()
-                speichern()
-                _fortschritt(n, len(offen), t0, "Zellen (Stufe B)")
-                if nach_zwischenstand:
-                    nach_zwischenstand()
-    finally:
-        cache.close()
-        speichern()
-    return len(offen), hinweise
 
 
 def zusammenfuehren(ablage: daten.Ablage) -> dict[str, tuple[list[str], str]]:
