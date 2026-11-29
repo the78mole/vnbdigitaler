@@ -5,7 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import build, crawl, daten, geo, raster
+from . import build, crawl, daten, gebiete, geo, raster
 from .api import Gedrosselt
 
 
@@ -49,14 +49,18 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--nur", help="nur diese PLZ, durch Komma getrennt")
     p.add_argument("--geonames", help="lokale DE.txt statt Download")
 
+    p = sub.add_parser("gebiete", help="Netzgebiete (Niederspannung) als Polygone aus den Vektorkacheln")
+    p.add_argument("--alter", type=int, default=80, help="neu laden, wenn älter als so viele Tage")
+    p.add_argument("--nur", help="nur diese vnb_id, durch Komma getrennt")
+
     p = sub.add_parser("geo", help="GPS-Index (Stufe A immer, Stufe B mit --stufe-b)")
     p.add_argument("--stufe-b", action="store_true", help="Zellen mit mehreren Kandidaten verfeinern")
     p.add_argument("--max-zellen", type=int, help="höchstens so viele Geohash-5-Zellen verfeinern")
     p.add_argument(
         "--methode",
-        choices=["kacheln", "punkte"],
-        default="kacheln",
-        help="Stufe B über Rasterkacheln (Vorgabe) oder über Punktabfragen",
+        choices=["gebiete", "kacheln", "punkte"],
+        default="gebiete",
+        help="Stufe B aus den Netzgebiet-Polygonen (Vorgabe, ohne Abfragen), Rasterkacheln oder Punkten",
     )
 
     p = sub.add_parser("build", help="Pseudo-Datenbank v1 und SQLite bauen")
@@ -85,7 +89,24 @@ def main(argv: list[str] | None = None) -> int:
         _ausgabe(geo.baue_geo(ablage), a.bericht)
         return 0
 
+    if a.befehl == "geo" and a.methode == "gebiete":
+        n, hinweise = gebiete.stufe_b_aus_gebieten(ablage)
+        bericht = geo.baue_geo(ablage)
+        bericht.hinweise += hinweise
+        print(f"{n} Zellen aus den Netzgebieten verfeinert", file=sys.stderr)
+        _ausgabe(bericht, a.bericht)
+        return 0
+
     client = Gedrosselt(abstand=a.abstand)
+    if a.befehl == "gebiete":
+        nur = a.nur.split(",") if a.nur else None
+        n, hinweise = gebiete.crawl_gebiete(client, ablage, alter_tage=a.alter, nur=nur, nach_vnb=hook)
+        print(f"{n} Netzgebiete geladen, {client.anzahl} Abfragen", file=sys.stderr)
+        text = "\n".join(f"- {h}" for h in hinweise)
+        print(text)
+        if a.bericht:
+            Path(a.bericht).write_text(text + "\n", encoding="utf-8")
+        return 0
     if a.befehl == "vnb" and not a.scan and not a.fehlende:
         bericht = crawl.crawl_vnb_liste(client, ablage, alter_tage=a.alter, nach_zwischenstand=hook)
     elif a.befehl == "vnb":

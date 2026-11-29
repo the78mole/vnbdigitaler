@@ -12,6 +12,8 @@ from . import __version__
 USER_AGENT = f"vnbdigitaler/{__version__} (+https://github.com/the78mole/vnbdigitaler)"
 SPANNUNG = ["Niederspannung"]
 
+KARTE_QUERY = """query ($id: ID!) { vnb_vnb(id: $id) { ... on vnb_VNB { _id layerUrl bbox } } }"""
+
 KACHEL_URL = "https://www.vnbdigital.de/mapproxy/geoserver"
 
 VNB_QUERY = """query ($id: ID!) { vnb_vnb(id: $id) { ... on vnb_VNB {
@@ -97,7 +99,26 @@ class Gedrosselt(VNBDigitalClient):
                 box = b if box is None else [min(box[0], b[0]), min(box[1], b[1]), max(box[2], b[2]), max(box[3], b[3])]
         return ort, box, ids
 
-    def kachel(self, layer: str, box: tuple[float, float, float, float], pixel: int = 256) -> bytes:
+    def vnb_karte(self, vnb_id: str) -> dict[str, Any] | None:
+        """layerUrl (alle Spannungsebenen) und bbox eines VNB."""
+        try:
+            return self._execute(KARTE_QUERY, {"id": str(vnb_id)}).get("vnb_vnb")
+        except RuntimeError:
+            return None
+
+    def vektorkachel(self, layer: str, box: tuple[float, float, float, float]) -> bytes:
+        """Mapbox Vector Tile des Netzgebiets (EPSG:900913, rasterbündige XYZ-Kachel), wie es die
+        Karte von vnbdigital lädt."""
+        return self.kachel(layer, box, srs="EPSG:900913", format_="application/vnd.mapbox-vector-tile")
+
+    def kachel(
+        self,
+        layer: str,
+        box: tuple[float, float, float, float],
+        pixel: int = 256,
+        srs: str = "EPSG:4326",
+        format_: str = "image/png",
+    ) -> bytes:
         """PNG-Kachel des Netzgebiets (WMS-C über GeoWebCache, EPSG:4326, rasterbündig).
 
         `box` muss eine Kachel des GWC-Rasters sein (z. B. eine Geohash-5-Zelle bei 256 px),
@@ -111,9 +132,9 @@ class Gedrosselt(VNBDigitalClient):
             "VERSION": "1.1.1",
             "REQUEST": "GetMap",
             "STYLES": "",
-            "FORMAT": "image/png",
+            "FORMAT": format_,
             "TRANSPARENT": "true",
-            "SRS": "EPSG:4326",
+            "SRS": srs,
             "BBOX": f"{w!r},{s!r},{o!r},{n!r}",
             "WIDTH": str(pixel),
             "HEIGHT": str(pixel),
@@ -126,7 +147,7 @@ class Gedrosselt(VNBDigitalClient):
                 if r.status_code == 429 or r.status_code >= 500:
                     raise requests.HTTPError(f"HTTP {r.status_code}")
                 r.raise_for_status()
-                if not r.headers.get("Content-Type", "").startswith("image/png"):
+                if not r.headers.get("Content-Type", "").startswith(format_):
                     raise RuntimeError(f"keine PNG-Kachel: {r.headers.get('Content-Type')}")
                 return r.content
             except requests.RequestException as e:
