@@ -17,9 +17,11 @@
     </header>
     <main>
       <p>
-        Es gibt keinen Server. Die Daten liegen als kleine JSON-Dateien auf GitHub Pages. Ein Gerät
-        (Wallbox, Home Assistant, evcc) holt eine Datei für die PLZ oder die Kachel und danach die
-        Stammdaten des Netzbetreibers. Basis-URL:
+        Es gibt keinen Server. Die Daten liegen als kleine JSON-Dateien auf GitHub Pages. Für
+        Wallboxen, evcc und ähnliche Geräte ist die
+        <strong>PLZ des Netzanschlusses der empfohlene Weg</strong>: keine Standortfreigabe, keine
+        Geometrie, eine kleine Datei. Die GPS-Position ist eine optionale Ergänzung für Geräte, die
+        ihren Standort ohnehin kennen. Basis-URL:
       </p>
       <pre><code>https://the78mole.github.io/vnbdigitaler/daten/v1/</code></pre>
       <p>
@@ -97,11 +99,26 @@
         </li>
       </ul>
 
-      <h2>Beispiel: PLZ</h2>
+      <h2>Empfohlen: über die PLZ</h2>
+      <ol>
+        <li>Nutzer gibt die PLZ ein, das Gerät lädt <code>plz/&lt;plz&gt;.json</code>.</li>
+        <li>Ein Eintrag in <code>vnb_ids</code> (bei 91 % der PLZ): fertig.</li>
+        <li>
+          Mehrere Einträge (2, höchstens 3): Namen aus <code>vnb.json</code> oder
+          <code>vnb/&lt;id&gt;.json</code> anzeigen, der Nutzer wählt seinen Netzbetreiber (steht
+          auf der Stromrechnung). Die gewählte <code>vnb_id</code> speichern.
+        </li>
+        <li>
+          Leere Liste oder HTTP 404: unbekannt, Netzbetreiber über die Namenssuche in
+          <code>vnb.json</code> wählen lassen.
+        </li>
+      </ol>
       <pre><code>curl -s https://the78mole.github.io/vnbdigitaler/daten/v1/plz/94469.json
-{"plz":"94469","vnb_ids":["135","1068"],"stand":"2026-11-29"}</code></pre>
+{"plz":"94469","vnb_ids":["135","1068"],"stand":"2026-11-29"}
 
-      <h2>Beispiel: GPS-Position</h2>
+curl -s https://the78mole.github.io/vnbdigitaler/daten/v1/vnb/1068.json</code></pre>
+
+      <h2>Optional: über die GPS-Position</h2>
       <ol>
         <li>Geohash der Länge 6 aus (lat, lon) bilden, z. B. <code>49.2, 11.6 → u0zz…</code></li>
         <li>Kachel <code>geo/&lt;erste 4 Zeichen&gt;.json</code> laden.</li>
@@ -111,7 +128,7 @@
       </ol>
       <pre><code id="beispiel-geo">curl -s https://the78mole.github.io/vnbdigitaler/daten/v1/geo/u0zz.json</code></pre>
 
-      <h2>Genauer: Netzgebiet-Polygone</h2>
+      <h2>Optional, am genauesten: Netzgebiet-Polygone</h2>
       <p>
         Wer es genau braucht (oder genug Speicher hat), lädt <code>gebiete.json</code>, behält nur
         die Netzbetreiber, deren <code>bbox</code> den Punkt enthält, lädt deren GeoJSON und prüft

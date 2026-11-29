@@ -36,6 +36,23 @@ Angezeigt werden Name und Website des Netzbetreibers, die Seiten zum Netzanschlu
 Technischen Anschlussbedingungen (TAB) laut vnbdigital und, wenn die Par14a-Database den
 Netzbetreiber kennt, das Preisblatt und die §14a-Netzentgelte. Direktlinks: `#plz=91058` oder `#punkt=49.2,11.6`.
 
+## Für Geräte: am besten über die PLZ
+
+Für Wallbox-Oberflächen (z. B. WARP4), evcc und ähnliche Geräte ist die **PLZ des
+Netzanschlusses der empfohlene Weg**: keine Standortfreigabe, keine Geometrie, eine kleine Datei.
+
+1. Nutzer gibt die PLZ ein, das Gerät lädt `daten/v1/plz/<plz>.json`.
+2. Ein Eintrag in `vnb_ids` (bei 91 % der PLZ): fertig.
+3. Mehrere Einträge (2, höchstens 3): Namen aus `vnb.json` (oder `vnb/<id>.json`) anzeigen, der
+   Nutzer wählt seinen Netzbetreiber (er steht auf der Stromrechnung). Die gewählte `vnb_id`
+   speichern.
+4. Leere Liste oder HTTP 404: unbekannt, Netzbetreiber über die Namenssuche in `vnb.json` wählen
+   lassen.
+
+Die GPS-Position ist eine **optionale Ergänzung** für Geräte, die ihren Standort ohnehin kennen
+(Home Assistant, Apps): über den Geohash-Index (eine Datei bis etwa 21 kB, keine Geometrie nötig)
+oder genauer über die Netzgebiet-Polygone (bbox-Verzeichnis plus GeoJSON).
+
 ## Datenformat v1
 
 Basis-URL: `https://the78mole.github.io/vnbdigitaler/daten/v1/`
@@ -56,9 +73,10 @@ Regeln:
 - `vnb_ids` ist sortiert und ohne Doppelte: reine Ziffern-IDs numerisch zuerst, danach die
   neueren alphanumerischen IDs von vnbdigital (z. B. `errAw7zCn7jKMaxfy`) nach Codepunkt. Leere Liste oder HTTP 404 heißt
   „unbekannt“.
-- **GPS-Abfrage:** Geohash der Länge 6 bilden, Kachel mit den ersten 4 Zeichen laden, erst den
-  Geohash-6 nachsehen, dann die ersten 5 Zeichen.
-- **Genauer mit Polygonen:** `gebiete.json` laden, nur die VNB behalten, deren `bbox` den Punkt
+- **PLZ-Abfrage (empfohlen):** `plz/<plz>.json` laden, siehe oben.
+- **GPS-Abfrage (optional):** Geohash der Länge 6 bilden, Kachel mit den ersten 4 Zeichen laden,
+  erst den Geohash-6 nachsehen, dann die ersten 5 Zeichen.
+- **GPS mit Polygonen (optional, am genauesten):** `gebiete.json` laden, nur die VNB behalten, deren `bbox` den Punkt
   enthält, deren GeoJSON laden und Punkt-in-Polygon prüfen. Die Polygone stammen aus den
   Vektorkacheln der vnbdigital-Karte (Auflösung etwa 5–10 m, vereinfacht auf etwa 5 m).
 - `v1` ändert sich nur kompatibel (neue Felder sind möglich). Ein inkompatibles Format bekommt den
@@ -67,18 +85,41 @@ Regeln:
   in einer Schleife abzufragen.
 
 Die [API-Seite](https://the78mole.github.io/vnbdigitaler/api.html) beschreibt das für
-Geräteentwickler, mit Geohash-Code in JavaScript und C.
+Geräteentwickler: zuerst den PLZ-Weg, danach optional GPS mit Geohash-Code in JavaScript und C.
 
 ### Beispiele
 
 ```bash
 curl -s https://the78mole.github.io/vnbdigitaler/daten/v1/plz/94469.json
+# {"plz":"94469","vnb_ids":["135","1068"],"stand":"2026-11-29"}
 ```
 
 ```python
 import json, urllib.request
 
 BASIS = "https://the78mole.github.io/vnbdigitaler/daten/v1/"
+
+
+def laden(pfad):
+    return json.load(urllib.request.urlopen(BASIS + pfad))
+
+
+def kandidaten(plz):
+    """PLZ → [(vnb_id, name), …]; ein Eintrag = eindeutig, mehrere = Nutzer wählt."""
+    namen = {v["vnb_id"]: v["name"] for v in laden("vnb.json")}
+    try:
+        ids = laden(f"plz/{plz}.json")["vnb_ids"]
+    except urllib.error.HTTPError:
+        ids = []
+    return [(i, namen.get(i, i)) for i in ids]
+
+
+print(kandidaten("94469"))  # [('135', 'Stadtwerke Deggendorf GmbH'), ('1068', 'Bayernwerk Netz GmbH')]
+```
+
+Optional über die GPS-Position (Geohash-Index):
+
+```python
 A = "0123456789bcdefghjkmnpqrstuvwxyz"
 
 
@@ -97,7 +138,7 @@ def geohash(lat, lon, n=6):
 
 def vnb_ids(lat, lon):
     g = geohash(lat, lon)
-    kachel = json.load(urllib.request.urlopen(f"{BASIS}geo/{g[:4]}.json"))
+    kachel = laden(f"geo/{g[:4]}.json")
     return kachel.get(g) or kachel.get(g[:5]) or []
 
 
