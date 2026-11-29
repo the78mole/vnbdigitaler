@@ -49,6 +49,12 @@ def _fixture(ablage):
         ],
     )
     daten.schreibe_paare(ablage.plz_vnb, {"91058": {"179"}, "94469": {"1068", "135"}})
+    from shapely.geometry import box
+
+    from vnbdigitaler import gebiete
+
+    gebiete.schreibe_gebiet(ablage, "179", "ESTW", box(10.9, 49.5, 11.1, 49.7), "2026-11-29", 4)
+    gebiete.schreibe_gebiet(ablage, "135", "SW", None, "2026-11-29", 0)
     daten.schreibe_geo(
         ablage.geo, {"u0zpr": (["179"], "A"), "u2770": (["135", "1068"], "A"), "u2771a": (["1068"], "B")}
     )
@@ -75,6 +81,12 @@ def test_build_v1(ablage, tmp_path):
     meta = json.loads((v1 / "meta.json").read_text())
     assert meta["format"] == "v1" and meta["stand"] == "2026-11-29" and meta["lizenz"] == "CC BY 4.0"
     assert k["plz_mehrdeutig"] == 1 and k["geo_stufe_b"] == 1
+    assert k["gebiete"] == 1
+    assert json.loads((v1 / "gebiete.json").read_text()) == [
+        {"vnb_id": "179", "name": "ESTW", "bbox": [10.9, 49.5, 11.1, 49.7], "geojson": "gebiet/179.geojson"}
+    ]
+    assert json.loads((v1 / "gebiet" / "179.geojson").read_text())["geometry"]["type"] == "Polygon"
+    assert not (v1 / "gebiet" / "135.geojson").exists()
 
     con = sqlite3.connect(ziel / "vnbdigitaler.sqlite")
     assert con.execute("SELECT vnb_id FROM plz_vnb WHERE plz='94469' ORDER BY CAST(vnb_id AS INT)").fetchall() == [
@@ -85,6 +97,9 @@ def test_build_v1(ablage, tmp_path):
     assert con.execute("SELECT name FROM plz_netzbetreiber WHERE plz='91058'").fetchone() == ("ESTW",)
     assert con.execute("SELECT tab_url FROM vnb WHERE vnb_id='179'").fetchone() == ("https://netze.estw.de/tab",)
     assert con.execute("SELECT wert FROM meta WHERE schluessel='format'").fetchone() == ("v1",)
+    assert con.execute(
+        "SELECT vnb_id FROM gebiet WHERE 11.0 BETWEEN bbox_w AND bbox_o AND 49.6 BETWEEN bbox_s AND bbox_n"
+    ).fetchall() == [("179",)]
     con.close()
 
     # erneuter Build räumt alte Dateien weg

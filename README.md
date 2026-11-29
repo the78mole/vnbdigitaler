@@ -46,6 +46,8 @@ Basis-URL: `https://the78mole.github.io/vnbdigitaler/daten/v1/`
 | `geo/<geohash4>.json` | `{"<geohash5 oder 6>": ["1068"], …}`, alle Zellen einer Geohash-4-Kachel |
 | `vnb/<vnb_id>.json` | Stammdaten: `vnb_id, name, website, plz_sitz, ort_sitz, spannungsebenen, adresse, telefon, email, netzanschluss_url, tab_url, veroeffentlichungspflichtig, vnbdigital_url, abgerufen_am` |
 | `vnb.json` | `[{"vnb_id": "179", "name": "…"}, …]` für die Namenssuche |
+| `gebiete.json` | `[{"vnb_id", "name", "bbox": [w, s, o, n], "geojson": "gebiet/<vnb_id>.geojson"}, …]` |
+| `gebiet/<vnb_id>.geojson` | Netzgebiet (Niederspannung) als GeoJSON-Feature, WGS84 |
 | `meta.json` | Format, Version, Stand, Quellen, Lizenz, Kennzahlen |
 | `../vnbdigitaler.sqlite` | alles in einer SQLite-Datei (auch im Release) |
 
@@ -56,6 +58,9 @@ Regeln:
   „unbekannt“.
 - **GPS-Abfrage:** Geohash der Länge 6 bilden, Kachel mit den ersten 4 Zeichen laden, erst den
   Geohash-6 nachsehen, dann die ersten 5 Zeichen.
+- **Genauer mit Polygonen:** `gebiete.json` laden, nur die VNB behalten, deren `bbox` den Punkt
+  enthält, deren GeoJSON laden und Punkt-in-Polygon prüfen. Die Polygone stammen aus den
+  Vektorkacheln der vnbdigital-Karte (Auflösung etwa 5–10 m, vereinfacht auf etwa 5 m).
 - `v1` ändert sich nur kompatibel (neue Felder sind möglich). Ein inkompatibles Format bekommt den
   Pfad `v2`.
 - Daten ändern sich höchstens vierteljährlich. Bitte mit `If-None-Match` (ETag) neu laden statt
@@ -105,7 +110,13 @@ SELECT plz, vnb_id, name, website FROM plz_netzbetreiber WHERE plz = '94469';
 SELECT vnb_id FROM geo_vnb WHERE geohash IN ('u28pzu', 'u28pz');  -- erst 6, dann 5 Zeichen
 ```
 
-Tabellen: `vnb`, `plz`, `plz_vnb`, `geo_vnb`, `meta`, dazu die Sicht `plz_netzbetreiber`.
+```sql
+-- Netzgebiete, deren bbox den Punkt enthält (danach Punkt-in-Polygon auf geojson)
+SELECT vnb_id, geojson FROM gebiet WHERE 11.6 BETWEEN bbox_w AND bbox_o AND 49.2 BETWEEN bbox_s AND bbox_n;
+```
+
+Tabellen: `vnb`, `plz`, `plz_vnb`, `geo_vnb`, `gebiet` (bbox und GeoJSON je VNB), `meta`, dazu die
+Sicht `plz_netzbetreiber`.
 
 ## Wie der Index entsteht
 
@@ -116,13 +127,16 @@ Details im [Konzept](docs/KONZEPT.md). Kurz:
 2. **PLZ-Index** (`vnbdigitaler plz`): Jede PLZ aus GeoNames wird in vnbdigital gesucht; für jeden
    Treffer kommen die Netzbetreiber (Niederspannung) und das umschließende Rechteck (`bbox`) der
    PLZ-Fläche.
-3. **GPS-Index** (`vnbdigitaler geo`):
+3. **Netzgebiete** (`vnbdigitaler gebiete`): Die Karte von vnbdigital lädt die Netzgebiete auch
+   als Vektorkacheln. Je VNB werden die Kacheln über seine bbox geladen und die
+   Niederspannungsflächen zu einem Polygon zusammengesetzt (`data/gebiete/<vnb_id>.geojson`).
+4. **GPS-Index** (`vnbdigitaler geo`):
    - Stufe A: Für jede Geohash-5-Zelle die Vereinigung der `vnb_id` aller PLZ, deren `bbox` die
      Zelle schneidet. Eine sichere Obermenge, ohne zusätzliche Abfragen.
-   - Stufe B (`--stufe-b`): Für Zellen mit mehreren Kandidaten wird je Kandidat die Rasterkachel
-     seines Niederspannungsgebiets geladen (genau eine Geohash-5-Zelle, ca. 15 m pro Pixel) und je
-     Geohash-6-Unterzelle ausgewertet. Das Ergebnis ist immer eine Teilmenge der Stufe A.
-4. **Build** (`vnbdigitaler build`): Pseudo-Datenbank v1 und SQLite.
+   - Stufe B (`--stufe-b`): Zellen mit mehreren Kandidaten werden in Geohash-6-Unterzellen
+     geteilt und lokal mit den Netzgebiet-Polygonen geschnitten, ohne weitere Abfragen.
+     Übernommen wird nur eine Teilmenge der Stufe A.
+5. **Build** (`vnbdigitaler build`): Pseudo-Datenbank v1 und SQLite.
 
 Die CSV-Dateien in [`data/`](data/) sind die Quelle der Wahrheit:
 
@@ -133,7 +147,7 @@ Die CSV-Dateien in [`data/`](data/) sind die Quelle der Wahrheit:
 | `plz_vnb.csv` | `plz, vnb_id` |
 | `geo_vnb.csv` | `geohash, vnb_ids` (`\|`-Liste), `stufe` (`A`/`B`) |
 | `geo_b.csv` | Zwischenstand der Stufe B je Geohash-6-Zelle |
-| `vnb_layer.csv` | `vnb_id, layer`: Kennung des Niederspannungs-Layers in vnbdigital (für Stufe B) |
+| `gebiete/<vnb_id>.geojson` | Netzgebiet (Niederspannung) je VNB |
 
 Vierteljährlich (und von Hand startbar) holt der Workflow
 [`crawl.yml`](.github/workflows/crawl.yml) die Daten neu und legt einen Pull Request mit einem
@@ -153,7 +167,8 @@ uv run vnbdigitaler plz --nur 91058,94469
 uv run vnbdigitaler plz             # alle PLZ, ca. 3–4 h
 uv run vnbdigitaler vnb             # Stammdaten aller ca. 800 VNB, ca. 10 min
 uv run vnbdigitaler geo             # Stufe A und Zusammenführen
-uv run vnbdigitaler geo --stufe-b   # Stufe B über Kacheln, ca. 6 h, macht nach Abbruch weiter
+uv run vnbdigitaler gebiete         # Netzgebiete als Polygone, ca. 1 h, macht nach Abbruch weiter
+uv run vnbdigitaler geo --stufe-b   # Stufe B aus den Polygonen, wenige Minuten, ohne Abfragen
 uv run vnbdigitaler build           # nach web/public/daten
 ```
 

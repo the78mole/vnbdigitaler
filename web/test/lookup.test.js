@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { Index, geohash, istPlz, par14aLinks, sortiert } from "../src/lookup.js";
+import { Index, enthaelt, geohash, istPlz, par14aLinks, sortiert } from "../src/lookup.js";
 
 function fakeFetch(dateien) {
   const fn = vi.fn(async (url) => {
@@ -118,5 +118,46 @@ describe("Par14a-Links", () => {
     });
     expect(await par14aLinks(f)).toBeNull();
     expect(await par14aLinks(fakeFetch({}))).toBeNull();
+  });
+});
+
+describe("Netzgebiete", () => {
+  const quadrat = (w, s, o, n) => [
+    [w, s],
+    [o, s],
+    [o, n],
+    [w, n],
+    [w, s],
+  ];
+  it("Punkt-in-Polygon mit Loch und MultiPolygon", () => {
+    const poly = { type: "Polygon", coordinates: [quadrat(0, 0, 10, 10), quadrat(4, 4, 6, 6)] };
+    expect(enthaelt(poly, 1, 1)).toBe(true);
+    expect(enthaelt(poly, 5, 5)).toBe(false);
+    expect(enthaelt(poly, 11, 5)).toBe(false);
+    const multi = {
+      type: "MultiPolygon",
+      coordinates: [[quadrat(0, 0, 1, 1)], [quadrat(5, 5, 6, 6)]],
+    };
+    expect(enthaelt(multi, 5.5, 5.5)).toBe(true);
+    expect(enthaelt({ type: "Point", coordinates: [0, 0] }, 0, 0)).toBe(false);
+  });
+  it("filtert über die bbox und lädt nur passende Gebiete", async () => {
+    const f = fakeFetch({
+      "v1/gebiete.json": [
+        { vnb_id: "179", bbox: [10.9, 49.5, 11.1, 49.7], geojson: "gebiet/179.geojson" },
+        { vnb_id: "1068", bbox: [9, 47, 14, 51], geojson: "gebiet/1068.geojson" },
+        { vnb_id: "7248", bbox: [11.3, 48, 12, 48.5], geojson: "gebiet/7248.geojson" },
+      ],
+      "v1/gebiet/179.geojson": {
+        geometry: { type: "Polygon", coordinates: [quadrat(10.9, 49.5, 11.1, 49.7)] },
+      },
+      "v1/gebiet/1068.geojson": {
+        geometry: { type: "Polygon", coordinates: [quadrat(9, 47, 14, 49.55)] },
+      },
+    });
+    const idx = new Index("./daten/v1/", f);
+    expect(await idx.gebieteAm(49.6, 11.0)).toEqual(["179"]);
+    expect(await idx.gebieteAm(49.52, 11.0)).toEqual(["179", "1068"]);
+    expect(f.mock.calls.some(([u]) => u.includes("7248"))).toBe(false);
   });
 });

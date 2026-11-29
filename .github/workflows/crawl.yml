@@ -16,10 +16,6 @@ on:
         description: "Stammdaten scannen"
         type: boolean
         default: true
-      stufe_b_zellen:
-        description: "Stufe B (Kacheln): höchstens so viele geänderte Geohash-5-Zellen verfeinern (0 = aus)"
-        type: string
-        default: "1500"
 
 permissions:
   contents: write
@@ -52,13 +48,12 @@ jobs:
       - name: Stammdaten für neue vnb_id
         run: uv run vnbdigitaler vnb --fehlende
 
-      - name: GPS-Index Stufe B (nur Zellen, deren Stufe A sich geändert hat; begrenzt)
-        if: ${{ inputs.stufe_b_zellen != '0' }}
-        run: uv run vnbdigitaler --bericht bericht_geo_b.md geo --stufe-b --max-zellen "${{ inputs.stufe_b_zellen || '1500' }}"
+      - name: Netzgebiete (Polygone)
+        run: uv run vnbdigitaler --bericht bericht_gebiete.md gebiete --alter 80
         continue-on-error: true
 
-      - name: GPS-Index Stufe A und Zusammenführen
-        run: uv run vnbdigitaler --bericht bericht_geo.md geo
+      - name: GPS-Index Stufe A und B aus den Netzgebieten
+        run: uv run vnbdigitaler --bericht bericht_geo.md geo --stufe-b
 
       - name: Tests auf den neuen Daten
         run: uv run pytest -q
@@ -68,7 +63,7 @@ jobs:
           {
             echo "Automatischer Datenabruf von vnbdigital.de ($(date -I))."
             echo
-            for f in bericht_plz.md bericht_vnb.md bericht_geo_b.md bericht_geo.md; do
+            for f in bericht_plz.md bericht_vnb.md bericht_gebiete.md bericht_geo.md; do
               [ -f "$f" ] && { echo "<details><summary>$f</summary>"; echo; cat "$f"; echo; echo "</details>"; echo; }
             done
           } > bericht.md
@@ -79,7 +74,9 @@ jobs:
         with:
           branch: daten/aktualisierung
           delete-branch: true
-          add-paths: data/*.csv
+          add-paths: |
+            data/*.csv
+            data/gebiete/*.geojson
           commit-message: "data: Abruf vnbdigital ${{ github.run_id }}"
           signoff: true
           title: "data: Netzgebiet-Index aktualisiert"

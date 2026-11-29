@@ -5,6 +5,8 @@ Format v1 (fest, siehe README):
   v1/geo/<geohash4>.json   {"<geohash5|6>": ["1068"], ...}
   v1/vnb/<vnb_id>.json     Stammdaten eines Netzbetreibers
   v1/vnb.json              [{"vnb_id": "179", "name": "..."}, ...]
+  v1/gebiete.json          [{"vnb_id", "name", "bbox": [w,s,o,n], "geojson": "gebiet/<vnb_id>.geojson"}, ...]
+  v1/gebiet/<vnb_id>.geojson  Netzgebiet (Niederspannung) als GeoJSON-Feature
   v1/meta.json             Version, Stand, Quellen, Lizenz
 Ein inkompatibles neues Format bekommt den Pfad v2.
 """
@@ -55,6 +57,29 @@ def _vnb_obj(r: dict[str, str]) -> dict:
     }
 
 
+def lies_gebiete(ablage: daten.Ablage):
+    """(vnb_id, GeoJSON-Feature) aus data/gebiete/, sortiert."""
+    d = ablage.wurzel / "gebiete"
+    if not d.exists():
+        return []
+    return [(p.stem, json.loads(p.read_text(encoding="utf-8"))) for p in sorted(d.glob("*.geojson"))]
+
+
+def _bbox(geom: dict) -> list[float]:
+    xs, ys = [], []
+
+    def lauf(c):
+        if isinstance(c[0], (int, float)):
+            xs.append(c[0])
+            ys.append(c[1])
+        else:
+            for t in c:
+                lauf(t)
+
+    lauf(geom["coordinates"])
+    return [min(xs), min(ys), max(xs), max(ys)]
+
+
 def stand_von(ablage: daten.Ablage) -> str:
     daten_ = [r["abgerufen_am"] for r in daten.lies(ablage.plz) if r.get("abgerufen_am")]
     return max(daten_) if daten_ else datetime.date.today().isoformat()
@@ -90,6 +115,25 @@ def baue(ablage: daten.Ablage, ziel: Path) -> dict:
         _json(v1 / "vnb" / f"{r['vnb_id']}.json", _vnb_obj(r))
     _json(v1 / "vnb.json", [{"vnb_id": r["vnb_id"], "name": r["name"]} for r in vnb])
 
+    # Netzgebiete: je VNB eine GeoJSON-Datei und ein Verzeichnis mit bbox zum schnellen Vorfiltern
+    gebiete_liste = []
+    namen = {r["vnb_id"]: r["name"] for r in vnb}
+    for vid, feature in lies_gebiete(ablage):
+        geom = feature.get("geometry")
+        if not geom:
+            continue
+        _json(v1 / "gebiet" / f"{vid}.geojson", feature)
+        gebiete_liste.append(
+            {
+                "vnb_id": vid,
+                "name": namen.get(vid, feature["properties"].get("name", "")),
+                "bbox": _bbox(geom),
+                "geojson": f"gebiet/{vid}.geojson",
+            }
+        )
+    gebiete_liste.sort(key=lambda g: daten.id_schluessel(g["vnb_id"]))
+    _json(v1 / "gebiete.json", gebiete_liste)
+
     kennzahlen = {
         "vnb": len(vnb),
         "plz": len(plz),
@@ -99,6 +143,7 @@ def baue(ablage: daten.Ablage, ziel: Path) -> dict:
         "geo_kacheln": len(kacheln),
         "geo_stufe_b": sum(st == "B" for _, st in geo.values()),
         "groesste_kachel_bytes": groesste,
+        "gebiete": len(gebiete_liste),
     }
     meta = {
         "format": FORMAT,
@@ -133,7 +178,11 @@ CREATE TABLE geo_vnb (
   geohash TEXT NOT NULL, vnb_id TEXT NOT NULL REFERENCES vnb(vnb_id), stufe TEXT NOT NULL CHECK (stufe IN ('A','B')),
   PRIMARY KEY (geohash, vnb_id)) WITHOUT ROWID;
 CREATE INDEX plz_vnb_vnb ON plz_vnb(vnb_id);
+CREATE TABLE gebiet (
+  vnb_id TEXT PRIMARY KEY REFERENCES vnb(vnb_id), bbox_w REAL NOT NULL, bbox_s REAL NOT NULL,
+  bbox_o REAL NOT NULL, bbox_n REAL NOT NULL, geojson TEXT NOT NULL, abgerufen_am TEXT);
 CREATE INDEX geo_vnb_vnb ON geo_vnb(vnb_id);
+CREATE INDEX gebiet_bbox ON gebiet(bbox_w, bbox_o, bbox_s, bbox_n);
 CREATE VIEW plz_netzbetreiber AS
   SELECT pv.plz, p.ort AS plz_ort, v.vnb_id, v.name, v.website
   FROM plz_vnb pv JOIN vnb v ON v.vnb_id = pv.vnb_id JOIN plz p ON p.plz = pv.plz;
@@ -176,6 +225,19 @@ def baue_sqlite(ablage: daten.Ablage, pfad: Path, meta: dict) -> None:
         con.executemany(
             "INSERT INTO geo_vnb VALUES (?,?,?)",
             [(g, v, st) for g, (ids, st) in daten.lies_geo(ablage.geo).items() for v in ids],
+        )
+        con.executemany(
+            "INSERT INTO gebiet VALUES (?,?,?,?,?,?,?)",
+            [
+                (
+                    vid,
+                    *_bbox(f["geometry"]),
+                    json.dumps(f["geometry"], separators=(",", ":")),
+                    f["properties"].get("abgerufen_am"),
+                )
+                for vid, f in lies_gebiete(ablage)
+                if f.get("geometry")
+            ],
         )
         con.commit()
         con.execute("VACUUM")

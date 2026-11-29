@@ -22,7 +22,26 @@ function link(href, text) {
   return el("a", { href, rel: "noopener", target: "_blank" }, text);
 }
 
-async function zeige(titel, ids, zusatz) {
+const FARBEN = ["#b7791f", "#2b6cb0", "#2f855a", "#c53030", "#6b46c1", "#319795"];
+let flaechen;
+
+/** Netzgebiete der Kandidaten auf der Karte einzeichnen (falls vorhanden). */
+async function zeichne(ids, einpassen) {
+  if (flaechen) flaechen.remove();
+  flaechen = L.featureGroup().addTo(karte);
+  const features = await Promise.all(ids.map((id) => index.gebiet(id).catch(() => null)));
+  features.forEach((f, i) => {
+    if (!f?.geometry) return;
+    L.geoJSON(f, {
+      style: { color: FARBEN[i % FARBEN.length], weight: 2, fillOpacity: 0.12 },
+    })
+      .bindTooltip(f.properties?.name ?? ids[i])
+      .addTo(flaechen);
+  });
+  if (einpassen && flaechen.getLayers().length) karte.fitBounds(flaechen.getBounds().pad(0.05));
+}
+
+async function zeige(titel, ids, zusatz, imGebiet = null) {
   ergebnis.replaceChildren(el("p", { class: "leise" }, "Suche …"));
   const [vnbs, p14] = await Promise.all([Promise.all(ids.map((id) => index.vnb(id))), par14a]);
   const kopf = el("h2", {}, titel);
@@ -44,9 +63,11 @@ async function zeige(titel, ids, zusatz) {
     const zeile = el(
       "li",
       {},
+      el("span", { class: "farbe", style: `background:${FARBEN[i % FARBEN.length]}` }),
       el("strong", {}, name),
       " ",
       el("span", { class: "id" }, `vnb_id ${id}`),
+      imGebiet?.includes(id) ? el("span", { class: "marke" }, "Punkt liegt im Netzgebiet") : null,
     );
     const unter = el("div", { class: "links" });
     if (v?.website)
@@ -65,7 +86,17 @@ async function zeige(titel, ids, zusatz) {
     liste.append(zeile);
   });
   const teile = [kopf];
-  if (ids.length > 1) {
+  if (ids.length > 1 && imGebiet?.length === 1) {
+    teile.push(
+      el(
+        "p",
+        { class: "hinweis" },
+        `${ids.length} Kandidaten im Index; laut Netzgebietskarte liegt der Punkt im Gebiet von ${
+          vnbs[ids.indexOf(imGebiet[0])]?.name ?? imGebiet[0]
+        }.`,
+      ),
+    );
+  } else if (ids.length > 1) {
     teile.push(
       el(
         "p",
@@ -87,6 +118,7 @@ async function sucheplz(plz) {
   try {
     const r = await index.plz(plz);
     await zeige(`PLZ ${plz}`, r.vnb_ids, r.stand ? `Stand ${r.stand}` : "PLZ nicht im Index.");
+    zeichne(r.vnb_ids, true);
     history.replaceState(null, "", `#plz=${plz}`);
   } catch (e) {
     fehler(e);
@@ -98,9 +130,14 @@ async function suchepunkt(lat, lon, quelle) {
   try {
     if (marker) marker.setLatLng([lat, lon]);
     else marker = L.marker([lat, lon]).addTo(karte);
-    const r = await index.punkt(lat, lon);
+    const [r, imGebiet] = await Promise.all([
+      index.punkt(lat, lon),
+      index.gebieteAm(lat, lon).catch(() => null),
+    ]);
     const pos = `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
-    await zeige(`${quelle} ${pos}`, r.vnb_ids, r.geohash ? `Geohash-Zelle ${r.geohash}` : null);
+    const ids = r.vnb_ids.length ? r.vnb_ids : (imGebiet ?? []);
+    await zeige(`${quelle} ${pos}`, ids, r.geohash ? `Geohash-Zelle ${r.geohash}` : null, imGebiet);
+    zeichne(ids, false);
     history.replaceState(null, "", `#punkt=${lat.toFixed(5)},${lon.toFixed(5)}`);
   } catch (e) {
     fehler(e);

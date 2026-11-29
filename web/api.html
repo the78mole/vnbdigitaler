@@ -63,6 +63,17 @@
             <td><code>[{"vnb_id":"179","name":"…"}, …]</code> für die Namenssuche</td>
           </tr>
           <tr>
+            <td><code>gebiete.json</code></td>
+            <td>
+              <code>[{"vnb_id","name","bbox":[w,s,o,n],"geojson":"gebiet/179.geojson"}, …]</code>:
+              Verzeichnis der Netzgebiete zum Vorfiltern über die bbox
+            </td>
+          </tr>
+          <tr>
+            <td><code>gebiet/&lt;vnb_id&gt;.geojson</code></td>
+            <td>Netzgebiet (Niederspannung) als GeoJSON-Feature, WGS84, etwa 5 m genau</td>
+          </tr>
+          <tr>
             <td><code>meta.json</code></td>
             <td>Format, Version, Stand, Quellen, Lizenz, Kennzahlen</td>
           </tr>
@@ -99,6 +110,14 @@
         </li>
       </ol>
       <pre><code id="beispiel-geo">curl -s https://the78mole.github.io/vnbdigitaler/daten/v1/geo/u0zz.json</code></pre>
+
+      <h2>Genauer: Netzgebiet-Polygone</h2>
+      <p>
+        Wer es genau braucht (oder genug Speicher hat), lädt <code>gebiete.json</code>, behält nur
+        die Netzbetreiber, deren <code>bbox</code> den Punkt enthält, lädt deren GeoJSON und prüft
+        Punkt-in-Polygon (Löcher beachten). Meist bleiben nach der bbox nur wenige Dateien übrig.
+        Der Geohash-Index oben ist aus genau diesen Polygonen berechnet.
+      </p>
 
       <h2>Neu laden mit If-None-Match</h2>
       <p>

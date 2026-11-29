@@ -43,6 +43,30 @@ export function geohash(lat, lon, laenge = 6) {
   return gh;
 }
 
+function imRing(ring, x, y) {
+  let drin = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i];
+    const [xj, yj] = ring[j];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) drin = !drin;
+  }
+  return drin;
+}
+
+/** Punkt-in-Polygon für GeoJSON Polygon/MultiPolygon (Löcher werden beachtet). */
+export function enthaelt(geometrie, lon, lat) {
+  const polygone =
+    geometrie.type === "Polygon"
+      ? [geometrie.coordinates]
+      : geometrie.type === "MultiPolygon"
+        ? geometrie.coordinates
+        : [];
+  return polygone.some(
+    ([aussen, ...loecher]) =>
+      imRing(aussen, lon, lat) && !loecher.some((loch) => imRing(loch, lon, lat)),
+  );
+}
+
 /** Fünf Ziffern? Führende Nullen zählen (01067 Dresden). */
 export function istPlz(text) {
   return /^\d{5}$/.test(String(text).trim());
@@ -107,6 +131,29 @@ export class Index {
       this.vnbCache.set(id, holeJson(this.fetch, `${this.basis}vnb/${id}.json`));
     }
     return this.vnbCache.get(id);
+  }
+
+  /** GeoJSON-Feature des Netzgebiets (Niederspannung) oder null. */
+  async gebiet(id) {
+    return holeJson(this.fetch, `${this.basis}gebiet/${id}.geojson`);
+  }
+
+  /**
+   * Netzgebiete, in denen der Punkt liegt: erst über die bbox in gebiete.json vorfiltern,
+   * dann nur die passenden GeoJSON-Dateien laden und Punkt-in-Polygon prüfen.
+   */
+  async gebieteAm(lat, lon) {
+    this.verzeichnis ??= holeJson(this.fetch, `${this.basis}gebiete.json`);
+    const liste = (await this.verzeichnis) ?? [];
+    const kandidaten = liste.filter(
+      ({ bbox: [w, s, o, n] }) => lon >= w && lon <= o && lat >= s && lat <= n,
+    );
+    const treffer = [];
+    for (const k of kandidaten) {
+      const f = await this.gebiet(k.vnb_id);
+      if (f?.geometry && enthaelt(f.geometry, lon, lat)) treffer.push(k.vnb_id);
+    }
+    return sortiert(treffer);
   }
 
   async meta() {
