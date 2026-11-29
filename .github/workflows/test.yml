@@ -1,0 +1,82 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          python-version: "3.12"
+      - run: uv sync --locked
+      - name: Ruff
+        run: |
+          uv run ruff check .
+          uv run ruff format --check .
+      - name: Tests (ohne Netz, inkl. Daten und Stichproben)
+        run: uv run pytest --cov --cov-report=term-missing --cov-fail-under=80
+      - name: Coverage summary
+        if: always()
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<EOF
+          ## 🧪 Python coverage
+          \`\`\`
+          $(uv run coverage report 2>/dev/null || echo "keine Daten")
+          \`\`\`
+          EOF
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm run test -- --coverage | tee coverage.txt
+      - name: Coverage summary
+        if: always()
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<EOF
+          ## 🧪 SPA coverage
+          \`\`\`
+          $(sed -n '/Coverage summary/,$p' coverage.txt 2>/dev/null)
+          \`\`\`
+          EOF
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: uv sync --locked
+      - name: Pseudo-Datenbank v1 und SQLite bauen
+        run: uv run vnbdigitaler build --ziel web/public/daten | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: SPA bauen
+        working-directory: web
+        run: |
+          npm ci
+          npm run build

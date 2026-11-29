@@ -1,1 +1,179 @@
 # vnbdigitaler
+
+[![Release und Pages](https://github.com/the78mole/vnbdigitaler/actions/workflows/release.yml/badge.svg)](https://github.com/the78mole/vnbdigitaler/actions/workflows/release.yml)
+[![Tests](https://github.com/the78mole/vnbdigitaler/actions/workflows/test.yml/badge.svg)](https://github.com/the78mole/vnbdigitaler/actions/workflows/test.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/code-Apache--2.0-blue)](LICENSE)
+[![Data: CC BY 4.0](https://img.shields.io/badge/data-CC%20BY%204.0-lightgrey)](DATA_LICENSE)
+[![Renovate](https://img.shields.io/badge/renovate-enabled-brightgreen.svg)](https://renovatebot.com)
+[![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv)
+[![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
+
+Welcher Verteilnetzbetreiber ist für einen Netzanschluss zuständig? vnbdigitaler beantwortet das
+aus der **PLZ** oder einer **GPS-Position** für ganz Deutschland, nur für die **Niederspannung**.
+Ergebnis ist immer eine sortierte Liste von `vnb_id` ohne Doppelte:
+
+- ein Eintrag: eindeutig,
+- mehrere: Kandidaten, der Nutzer wählt aus (der Name steht auf der Stromrechnung),
+- leer: unbekannt.
+
+`vnb_id` ist die ID von [VNBdigital](https://www.vnbdigital.de/), z. B. `179` = ESTW Erlangen,
+`1068` = Bayernwerk Netz. Mit ihr findet man die §14a-Netzentgelte in der
+[Par14a-Database](https://the78mole.github.io/Par14a-Database/).
+
+Es gibt keinen Server: Die Daten liegen als kleine JSON-Dateien („Pseudo-Datenbank“) auf GitHub
+Pages und als SQLite-Datei zum Herunterladen. Gedacht für die Par14a-Database,
+Wallbox-Oberflächen (Tinkerforge WARP4), Home Assistant, evcc und Menschen.
+
+## Nutzung im Browser
+
+**<https://the78mole.github.io/vnbdigitaler/>**
+
+- PLZ eingeben, oder
+- „Meinen Standort verwenden“ (Geolocation des Browsers), oder
+- auf die Karte klicken.
+
+Angezeigt werden Name und Website des Netzbetreibers und, wenn vorhanden, ein Link zu seinen
+§14a-Netzentgelten. Direktlinks: `#plz=91058` oder `#punkt=49.2,11.6`.
+
+## Datenformat v1
+
+Basis-URL: `https://the78mole.github.io/vnbdigitaler/daten/v1/`
+
+| Pfad | Inhalt |
+|---|---|
+| `plz/<plz>.json` | `{"plz": "94469", "vnb_ids": ["135", "1068"], "stand": "2026-11-29"}` |
+| `geo/<geohash4>.json` | `{"<geohash5 oder 6>": ["1068"], …}`, alle Zellen einer Geohash-4-Kachel |
+| `vnb/<vnb_id>.json` | `{"vnb_id", "name", "website", "plz_sitz", "ort_sitz", "spannungsebenen", "abgerufen_am"}` |
+| `vnb.json` | `[{"vnb_id": "179", "name": "…"}, …]` für die Namenssuche |
+| `meta.json` | Format, Version, Stand, Quellen, Lizenz, Kennzahlen |
+| `../vnbdigitaler.sqlite` | alles in einer SQLite-Datei (auch im Release) |
+
+Regeln:
+
+- `vnb_ids` ist sortiert (numerisch) und ohne Doppelte. Leere Liste oder HTTP 404 heißt
+  „unbekannt“.
+- **GPS-Abfrage:** Geohash der Länge 6 bilden, Kachel mit den ersten 4 Zeichen laden, erst den
+  Geohash-6 nachsehen, dann die ersten 5 Zeichen.
+- `v1` ändert sich nur kompatibel (neue Felder sind möglich). Ein inkompatibles Format bekommt den
+  Pfad `v2`.
+- Daten ändern sich höchstens vierteljährlich. Bitte mit `If-None-Match` (ETag) neu laden statt
+  in einer Schleife abzufragen.
+
+Die [API-Seite](https://the78mole.github.io/vnbdigitaler/api.html) beschreibt das für
+Geräteentwickler, mit Geohash-Code in JavaScript und C.
+
+### Beispiele
+
+```bash
+curl -s https://the78mole.github.io/vnbdigitaler/daten/v1/plz/94469.json
+```
+
+```python
+import json, urllib.request
+
+BASIS = "https://the78mole.github.io/vnbdigitaler/daten/v1/"
+A = "0123456789bcdefghjkmnpqrstuvwxyz"
+
+
+def geohash(lat, lon, n=6):
+    la, lo, s, bit, v, even = [-90, 90], [-180, 180], "", 0, 0, True
+    while len(s) < n:
+        r, x = (lo, lon) if even else (la, lat)
+        m = (r[0] + r[1]) / 2
+        v = v * 2 + (x >= m)
+        r[0 if x >= m else 1] = m
+        even, bit = not even, bit + 1
+        if bit == 5:
+            s, bit, v = s + A[v], 0, 0
+    return s
+
+
+def vnb_ids(lat, lon):
+    g = geohash(lat, lon)
+    kachel = json.load(urllib.request.urlopen(f"{BASIS}geo/{g[:4]}.json"))
+    return kachel.get(g) or kachel.get(g[:5]) or []
+
+
+print(vnb_ids(49.2, 11.6))  # ['1068']
+```
+
+```sql
+-- vnbdigitaler.sqlite
+SELECT plz, vnb_id, name, website FROM plz_netzbetreiber WHERE plz = '94469';
+SELECT vnb_id FROM geo_vnb WHERE geohash IN ('u28pzu', 'u28pz');  -- erst 6, dann 5 Zeichen
+```
+
+Tabellen: `vnb`, `plz`, `plz_vnb`, `geo_vnb`, `meta`, dazu die Sicht `plz_netzbetreiber`.
+
+## Wie der Index entsteht
+
+Details im [Konzept](docs/KONZEPT.md). Kurz:
+
+1. **Stammdaten** (`vnbdigitaler vnb`): vnbdigital bietet keine Liste aller Netzbetreiber, deshalb
+   werden die IDs durchprobiert.
+2. **PLZ-Index** (`vnbdigitaler plz`): Jede PLZ aus GeoNames wird in vnbdigital gesucht; für jeden
+   Treffer kommen die Netzbetreiber (Niederspannung) und das umschließende Rechteck (`bbox`) der
+   PLZ-Fläche.
+3. **GPS-Index** (`vnbdigitaler geo`):
+   - Stufe A: Für jede Geohash-5-Zelle die Vereinigung der `vnb_id` aller PLZ, deren `bbox` die
+     Zelle schneidet. Eine sichere Obermenge, ohne zusätzliche Abfragen.
+   - Stufe B (`--stufe-b`): Zellen mit mehreren Kandidaten werden über Punktabfragen (Mitte und
+     Ecken jeder Geohash-6-Unterzelle) verfeinert. Übernommen wird nur eine Teilmenge der Stufe A.
+4. **Build** (`vnbdigitaler build`): Pseudo-Datenbank v1 und SQLite.
+
+Die CSV-Dateien in [`data/`](data/) sind die Quelle der Wahrheit:
+
+| Datei | Spalten |
+|---|---|
+| `vnb.csv` | `vnb_id, name, website, plz_sitz, ort_sitz, spannungsebenen, abgerufen_am` |
+| `plz.csv` | `plz, ort, bbox_w, bbox_s, bbox_o, bbox_n, abgerufen_am` (leeres `bbox`: vnbdigital kennt die PLZ nicht) |
+| `plz_vnb.csv` | `plz, vnb_id` |
+| `geo_vnb.csv` | `geohash, vnb_ids` (`\|`-Liste), `stufe` (`A`/`B`) |
+| `geo_b.csv` | Zwischenstand der Stufe B je Geohash-6-Zelle |
+
+Vierteljährlich (und von Hand startbar) holt der Workflow
+[`crawl.yml`](.github/workflows/crawl.yml) die Daten neu und legt einen Pull Request mit einem
+Bericht über neue, weggefallene und geänderte Zuordnungen an. Nach dem Merge baut
+[`release.yml`](.github/workflows/release.yml) Pages und ein Release mit der SQLite-Datei.
+
+Der Crawler fragt höchstens etwa 1,7-mal pro Sekunde, nie parallel, mit dem User-Agent
+`vnbdigitaler/<version> (+https://github.com/the78mole/vnbdigitaler)`, und macht nach einem
+Abbruch weiter.
+
+## Entwicklung
+
+```bash
+uv sync
+uv run pytest --cov                 # Tests ohne Netz, inkl. Datenprüfung und Stichproben
+uv run vnbdigitaler plz --nur 91058,94469
+uv run vnbdigitaler plz             # alle PLZ, ca. 3–4 h
+uv run vnbdigitaler vnb             # Stammdaten, ca. 1,5 h
+uv run vnbdigitaler geo             # Stufe A und Zusammenführen
+uv run vnbdigitaler geo --stufe-b   # Stufe B, sehr lang, macht nach Abbruch weiter
+uv run vnbdigitaler build           # nach web/public/daten
+```
+
+```bash
+cd web
+npm ci
+npm run dev        # SPA lokal, braucht vorher "vnbdigitaler build"
+npm test
+```
+
+`pre-commit install` richtet Ruff, ESLint und Prettier ein (ESLint/Prettier brauchen vorher
+`npm --prefix web ci`). `--commit N` beim Crawler committet alle N Zwischenstände `data/`
+(mit `Signed-off-by`).
+
+## Lizenzen und Namensnennung
+
+- **Code:** [Apache-2.0](LICENSE).
+- **Daten** (`data/`, die Dateien unter `daten/v1/`, `vnbdigitaler.sqlite`):
+  [CC BY 4.0](DATA_LICENSE). Bitte nennen:
+  **„vnbdigitaler (the78mole), CC BY 4.0“**, Quellen
+  [vnbdigital.de](https://www.vnbdigital.de/) und [GeoNames](https://www.geonames.org/)
+  (CC BY 4.0).
+- Kartenkacheln in der SPA: © [OpenStreetMap](https://www.openstreetmap.org/copyright)-Mitwirkende.
+
+Die Daten sind ohne Gewähr. Verbindlich ist, was der Netzbetreiber selbst veröffentlicht.
+
+Die frühere Streamlit/PostgreSQL-Version liegt im Tag `legacy-streamlit`.

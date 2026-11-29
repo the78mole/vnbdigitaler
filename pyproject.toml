@@ -3,7 +3,7 @@ name = "vnbdigitaler"
 version = "0.1.0"
 description = "Netzgebiet-Index: aus PLZ oder GPS-Position die Verteilnetzbetreiber (Niederspannung) finden"
 readme = "README.md"
-license = "MIT"
+license = "Apache-2.0"
 license-files = ["LICENSE"]
 authors = [{ name = "Daniel Glaser (the78mole)" }]
 requires-python = ">=3.12"

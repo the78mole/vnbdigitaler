@@ -1,0 +1,132 @@
+name: Release und Pages
+
+# Nach jedem Push auf main: Version berechnen, Pseudo-Datenbank v1, SQLite und SPA bauen,
+# auf GitHub Pages veröffentlichen und ein GitHub-Release mit der SQLite-Datei anlegen.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "data/**"
+      - "src/**"
+      - "web/**"
+      - "pyproject.toml"
+      - ".github/workflows/release.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.semver.outputs.version }}
+      tag: ${{ steps.semver.outputs.version_tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Calculate semantic version
+        id: semver
+        uses: paulhatch/semantic-version@v6
+        with:
+          tag_prefix: "v"
+          major_pattern: "/(feat|fix|refactor)!:/"
+          minor_pattern: "/^feat:/"
+          version_format: "${major}.${minor}.${patch}"
+          bump_each_commit: true
+          search_commit_body: true
+
+  build:
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Version setzen
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, re
+          v = os.environ["VERSION"]
+          for pfad, muster, ersatz in [
+              ("pyproject.toml", r'(?m)^version = ".*"$', f'version = "{v}"'),
+              ("src/vnbdigitaler/__init__.py", r'__version__ = ".*"', f'__version__ = "{v}"'),
+          ]:
+              p = pathlib.Path(pfad)
+              p.write_text(re.sub(muster, ersatz, p.read_text(), count=1))
+          PY
+      - run: uv sync
+      - run: uv run pytest -q
+      - name: Pseudo-Datenbank v1 und SQLite bauen
+        run: uv run vnbdigitaler build --ziel web/public/daten | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: SPA bauen
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+      - name: Release-Anhänge
+        run: |
+          mkdir -p release
+          cp web/public/daten/vnbdigitaler.sqlite release/
+          (cd web/public/daten && zip -qr ../../../release/vnbdigitaler-daten-v1.zip v1)
+          (cd data && zip -q ../release/vnbdigitaler-csv.zip *.csv)
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: release/
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: web/dist
+
+  pages:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@v6
+      - id: deploy
+        uses: actions/deploy-pages@v5
+
+  release:
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: release
+      - uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ needs.version.outputs.tag }}
+          name: vnbdigitaler ${{ needs.version.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          body: |
+            Netzgebiet-Index (Niederspannung), Format v1.
+
+            - `vnbdigitaler.sqlite`: alles in einer Datei zum Offline-Gebrauch
+            - `vnbdigitaler-daten-v1.zip`: die JSON-Dateien wie auf GitHub Pages
+            - `vnbdigitaler-csv.zip`: die CSV-Quelldaten
+
+            Daten: vnbdigitaler (the78mole), CC BY 4.0. Quellen: vnbdigital.de, GeoNames (CC BY 4.0).
+          files: release/*

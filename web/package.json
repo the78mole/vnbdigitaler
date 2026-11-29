@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "description": "SPA für den vnbdigitaler-Netzgebiet-Index (statisch, nur fetch auf JSON)",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
