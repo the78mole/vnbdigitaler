@@ -68,6 +68,11 @@ def crawl_plz(
 
     for p in plz_liste:
         alt.setdefault(p, {"plz": p})
+    if not nur:
+        # vollständige Liste: PLZ, die es laut GeoNames nicht mehr gibt, fallen weg
+        for p in set(alt) - set(plz_liste):
+            del alt[p]
+            paare.pop(p, None)
     schwelle = grenze(alter_tage)
     offen = [p for p in plz_liste if nur or alt[p].get("abgerufen_am", "") < schwelle]
     print(f"{len(plz_liste)} PLZ, davon {len(offen)} abzufragen", file=sys.stderr, flush=True)

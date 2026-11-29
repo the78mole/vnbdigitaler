@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>vnbdigitaler – API für Geräte</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M9 1 3 9h4l-1 6 6-8H8z' fill='%23e8a317'/%3E%3C/svg%3E"
+    />
+    <script type="module" src="./src/api.js"></script>
+  </head>
+  <body>
+    <header>
+      <h1>API für Geräte (Format v1)</h1>
+      <nav><a href="./">Suche</a> · <a href="./api.html">API für Geräte</a></nav>
+    </header>
+    <main>
+      <p>
+        Es gibt keinen Server. Die Daten liegen als kleine JSON-Dateien auf GitHub Pages. Ein Gerät
+        (Wallbox, Home Assistant, evcc) holt eine Datei für die PLZ oder die Kachel und danach die
+        Stammdaten des Netzbetreibers. Basis-URL:
+      </p>
+      <pre><code>https://the78mole.github.io/vnbdigitaler/daten/v1/</code></pre>
+      <p>
+        <code>v1</code> ändert sich nur kompatibel (neue Felder möglich). Ein inkompatibles Format
+        bekommt den Pfad <code>v2</code>; <code>v1</code> bleibt dann eine Weile parallel bestehen.
+      </p>
+
+      <h2>Dateien</h2>
+      <div class="tabelle">
+        <table>
+          <tr>
+            <th>Pfad</th>
+            <th>Inhalt</th>
+          </tr>
+          <tr>
+            <td><code>plz/&lt;plz&gt;.json</code></td>
+            <td><code>{"plz":"94469","vnb_ids":["135","1068"],"stand":"2026-11-29"}</code></td>
+          </tr>
+          <tr>
+            <td><code>geo/&lt;geohash4&gt;.json</code></td>
+            <td>
+              <code>{"u2770":["135","1068"],"u2771a":["1068"], …}</code>, Schlüssel sind Geohash-5
+              oder -6
+            </td>
+          </tr>
+          <tr>
+            <td><code>vnb/&lt;vnb_id&gt;.json</code></td>
+            <td>
+              Stammdaten:
+              <code>vnb_id, name, website, plz_sitz, ort_sitz, spannungsebenen, abgerufen_am</code>
+            </td>
+          </tr>
+          <tr>
+            <td><code>vnb.json</code></td>
+            <td><code>[{"vnb_id":"179","name":"…"}, …]</code> für die Namenssuche</td>
+          </tr>
+          <tr>
+            <td><code>meta.json</code></td>
+            <td>Format, Version, Stand, Quellen, Lizenz, Kennzahlen</td>
+          </tr>
+          <tr>
+            <td><code>../vnbdigitaler.sqlite</code></td>
+            <td>alles in einer SQLite-Datei zum Offline-Gebrauch</td>
+          </tr>
+        </table>
+      </div>
+
+      <h2>Ergebnis lesen</h2>
+      <ul>
+        <li><code>vnb_ids</code> ist sortiert und ohne Doppelte. Ein Eintrag: eindeutig.</li>
+        <li>
+          Mehrere Einträge: Kandidaten, der Nutzer wählt aus (Name steht auf der Stromrechnung).
+        </li>
+        <li>Leere Liste oder HTTP 404: unbekannt (nicht „kein Netzbetreiber“).</li>
+        <li>
+          <code>vnb_id</code> ist die ID von VNBdigital, z. B. <code>179</code> = ESTW Erlangen,
+          <code>1068</code> = Bayernwerk Netz.
+        </li>
+      </ul>
+
+      <h2>Beispiel: PLZ</h2>
+      <pre><code>curl -s https://the78mole.github.io/vnbdigitaler/daten/v1/plz/94469.json
+{"plz":"94469","vnb_ids":["135","1068"],"stand":"2026-11-29"}</code></pre>
+
+      <h2>Beispiel: GPS-Position</h2>
+      <ol>
+        <li>Geohash der Länge 6 aus (lat, lon) bilden, z. B. <code>49.2, 11.6 → u0zz…</code></li>
+        <li>Kachel <code>geo/&lt;erste 4 Zeichen&gt;.json</code> laden.</li>
+        <li>
+          Erst den Geohash-6 nachsehen, dann die ersten 5 Zeichen. Nichts gefunden: unbekannt.
+        </li>
+      </ol>
+      <pre><code id="beispiel-geo">curl -s https://the78mole.github.io/vnbdigitaler/daten/v1/geo/u0zz.json</code></pre>
+
+      <h2>Neu laden mit If-None-Match</h2>
+      <p>
+        GitHub Pages liefert einen <code>ETag</code>. Ein Gerät speichert ihn und fragt beim
+        nächsten Mal mit <code>If-None-Match</code>. Ohne Änderung kommt
+        <code>304 Not Modified</code>
+        ohne Inhalt. Die Daten ändern sich höchstens vierteljährlich.
+      </p>
+      <pre><code>curl -s -i -H 'If-None-Match: "6b009907-10"' \
+  https://the78mole.github.io/vnbdigitaler/daten/v1/plz/91058.json</code></pre>
+
+      <h2>Geohash berechnen</h2>
+      <p>
+        Ein paar Zeilen in jeder Sprache, auch auf einem ESP32. Bits abwechselnd Länge, Breite, je 5
+        Bits ein Zeichen:
+      </p>
+      <pre><code>const A = "0123456789bcdefghjkmnpqrstuvwxyz";
+function geohash(lat, lon, n = 6) {
+  let la = [-90, 90], lo = [-180, 180], s = "", bit = 0, v = 0, even = true;
+  while (s.length &lt; n) {
+    const r = even ? lo : la, x = even ? lon : lat, m = (r[0] + r[1]) / 2;
+    if (x &gt;= m) { v = v * 2 + 1; r[0] = m; } else { v *= 2; r[1] = m; }
+    even = !even;
+    if (++bit === 5) { s += A[v]; bit = 0; v = 0; }
+  }
+  return s;
+}</code></pre>
+      <pre><code>// C (ESP32)
+static const char A[] = "0123456789bcdefghjkmnpqrstuvwxyz";
+void geohash(double lat, double lon, int n, char *out) {
+  double la[2] = {-90, 90}, lo[2] = {-180, 180};
+  int bit = 0, v = 0, even = 1, i = 0;
+  while (i &lt; n) {
+    double *r = even ? lo : la, x = even ? lon : lat, m = (r[0] + r[1]) / 2;
+    if (x &gt;= m) { v = v * 2 + 1; r[0] = m; } else { v *= 2; r[1] = m; }
+    even = !even;
+    if (++bit == 5) { out[i++] = A[v]; bit = 0; v = 0; }
+  }
+  out[n] = 0;
+}</code></pre>
+
+      <h2>Netzentgelte nach §14a</h2>
+      <p>
+        Mit der <code>vnb_id</code> findet man die Netzentgelte in der
+        <a href="https://the78mole.github.io/Par14a-Database/">Par14a-Database</a>:
+        <code>https://the78mole.github.io/Par14a-Database/#&lt;jahr&gt;/&lt;vnb_id&gt;</code>.
+      </p>
+
+      <h2>Lizenz und Namensnennung</h2>
+      <p>
+        Daten unter <a href="https://creativecommons.org/licenses/by/4.0/deed.de">CC BY 4.0</a>.
+        Bitte nennen: <strong>„vnbdigitaler (the78mole), CC BY 4.0“</strong>, Quellen
+        <a href="https://www.vnbdigital.de/">vnbdigital.de</a> und
+        <a href="https://www.geonames.org/">GeoNames</a>. Bitte die Dateien nicht in einer Schleife
+        abfragen; eine Abfrage beim Einrichten und dann gelegentlich mit
+        <code>If-None-Match</code> genügt.
+      </p>
+    </main>
+  </body>
+</html>

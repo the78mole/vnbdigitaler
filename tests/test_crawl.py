@@ -80,3 +80,12 @@ def test_vnb_wegfall(ablage):
     assert [r["vnb_id"] for r in daten.lies(ablage.vnb)] == ["4"]
     assert b.unterschiede("vnb")[1] == ["2"]
     assert any("4" in h for h in b.hinweise)
+
+
+def test_plz_nicht_mehr_in_geonames_faellt_weg(ablage):
+    crawl.crawl_plz(
+        FakeClient(plz={"11111": ("A", None, {"1"}), "22222": ("B", None, {"2"})}), ablage, ["11111", "22222"]
+    )
+    b = crawl.crawl_plz(FakeClient(), ablage, ["22222"])
+    assert [r["plz"] for r in daten.lies(ablage.plz)] == ["22222"]
+    assert b.unterschiede("plz")[1] == ["11111"]

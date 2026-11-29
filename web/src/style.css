@@ -1,0 +1,167 @@
+:root {
+  --bg: #fbfaf7;
+  --fg: #1d1f21;
+  --leise: #5f6368;
+  --rand: #d9d6cf;
+  --flaeche: #ffffff;
+  --akzent: #b7791f;
+  --akzent-fg: #ffffff;
+  --hinweis: #fff4d6;
+  --fehler: #b3261e;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #17181a;
+    --fg: #e8e6e1;
+    --leise: #a3a19c;
+    --rand: #3a3b3e;
+    --flaeche: #202124;
+    --akzent: #e8a317;
+    --akzent-fg: #17181a;
+    --hinweis: #3a3020;
+    --fehler: #f2b8b5;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0 auto;
+  max-width: 52rem;
+  padding: 1rem;
+  background: var(--bg);
+  color: var(--fg);
+  font:
+    16px/1.5 system-ui,
+    sans-serif;
+}
+a {
+  color: var(--akzent);
+}
+h1 {
+  margin: 0.5rem 0 0;
+}
+h2 {
+  font-size: 1.2rem;
+  margin: 0 0 0.5rem;
+}
+.unter,
+.leise {
+  color: var(--leise);
+}
+.leise {
+  font-size: 0.9rem;
+}
+nav {
+  margin: 0.5rem 0 1rem;
+}
+.eingabe,
+#ergebnis:not(:empty) {
+  background: var(--flaeche);
+  border: 1px solid var(--rand);
+  border-radius: 8px;
+  padding: 1rem;
+  margin-bottom: 1rem;
+}
+label {
+  display: block;
+  font-weight: 600;
+  margin-bottom: 0.3rem;
+}
+.zeile {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+input {
+  font: inherit;
+  font-size: 1.2rem;
+  width: 8ch;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--rand);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--fg);
+  letter-spacing: 0.1em;
+}
+button {
+  font: inherit;
+  padding: 0.45rem 0.9rem;
+  border: 0;
+  border-radius: 6px;
+  background: var(--akzent);
+  color: var(--akzent-fg);
+  cursor: pointer;
+}
+.oder {
+  color: var(--leise);
+  margin: 0.6rem 0;
+}
+.vnbs {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.vnbs li {
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--rand);
+}
+.vnbs li:first-child {
+  border-top: 0;
+}
+.id {
+  color: var(--leise);
+  font-size: 0.85rem;
+}
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 1rem;
+  font-size: 0.95rem;
+  overflow-wrap: anywhere;
+}
+.hinweis {
+  background: var(--hinweis);
+  padding: 0.5rem 0.75rem;
+  border-radius: 6px;
+}
+.fehler {
+  color: var(--fehler);
+}
+#karte {
+  height: 420px;
+  border-radius: 8px;
+  border: 1px solid var(--rand);
+}
+footer {
+  margin-top: 1.5rem;
+  font-size: 0.9rem;
+}
+pre {
+  background: var(--flaeche);
+  border: 1px solid var(--rand);
+  border-radius: 6px;
+  padding: 0.75rem;
+  overflow-x: auto;
+  font-size: 0.85rem;
+}
+code {
+  font-size: 0.9em;
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 0.9rem;
+}
+th,
+td {
+  text-align: left;
+  border-bottom: 1px solid var(--rand);
+  padding: 0.3rem 0.4rem;
+  vertical-align: top;
+}
+.tabelle {
+  overflow-x: auto;
+}

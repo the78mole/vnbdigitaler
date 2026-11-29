@@ -1,0 +1,132 @@
+// Abfrage der Pseudo-Datenbank v1, ohne Server: nur fetch auf statische JSON-Dateien.
+// Dieselbe Logik eignet sich für Geräte (Wallbox, Home Assistant, evcc), siehe api.html.
+
+const ALPHABET = "0123456789bcdefghjkmnpqrstuvwxyz";
+
+/** Geohash eines Punktes (WGS84). Länge 6 reicht für den Index. */
+export function geohash(lat, lon, laenge = 6) {
+  if (!(lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180)) {
+    throw new RangeError(`Koordinate außerhalb des gültigen Bereichs: ${lat}, ${lon}`);
+  }
+  let [latMin, latMax, lonMin, lonMax] = [-90, 90, -180, 180];
+  let gh = "";
+  let bit = 0;
+  let wert = 0;
+  let laengeBit = true; // das erste Bit gehört zur Länge (lon)
+  while (gh.length < laenge) {
+    if (laengeBit) {
+      const mitte = (lonMin + lonMax) / 2;
+      if (lon >= mitte) {
+        wert = (wert << 1) | 1;
+        lonMin = mitte;
+      } else {
+        wert <<= 1;
+        lonMax = mitte;
+      }
+    } else {
+      const mitte = (latMin + latMax) / 2;
+      if (lat >= mitte) {
+        wert = (wert << 1) | 1;
+        latMin = mitte;
+      } else {
+        wert <<= 1;
+        latMax = mitte;
+      }
+    }
+    laengeBit = !laengeBit;
+    if (++bit === 5) {
+      gh += ALPHABET[wert];
+      bit = 0;
+      wert = 0;
+    }
+  }
+  return gh;
+}
+
+/** Fünf Ziffern? Führende Nullen zählen (01067 Dresden). */
+export function istPlz(text) {
+  return /^\d{5}$/.test(String(text).trim());
+}
+
+async function holeJson(fetchFn, url) {
+  const r = await fetchFn(url);
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
+  return r.json();
+}
+
+/** Sortiert numerisch und ohne Doppelte (vnb_id sind Ziffernfolgen). */
+export function sortiert(ids) {
+  return [...new Set(ids.map(String))].sort((a, b) => Number(a) - Number(b) || a.localeCompare(b));
+}
+
+export class Index {
+  /**
+   * @param {string} basis URL bis einschließlich "v1/", z. B. "./daten/v1/"
+   * @param {typeof fetch} fetchFn
+   */
+  constructor(basis = "./daten/v1/", fetchFn = globalThis.fetch.bind(globalThis)) {
+    this.basis = basis.endsWith("/") ? basis : `${basis}/`;
+    this.fetch = fetchFn;
+    this.kacheln = new Map();
+    this.vnbCache = new Map();
+  }
+
+  /** PLZ → sortierte Liste der vnb_id ([] = unbekannt). */
+  async plz(plz) {
+    const p = String(plz).trim();
+    if (!istPlz(p)) throw new Error("Bitte eine fünfstellige PLZ eingeben.");
+    const d = await holeJson(this.fetch, `${this.basis}plz/${p}.json`);
+    return { vnb_ids: d ? sortiert(d.vnb_ids) : [], stand: d?.stand ?? null, bekannt: Boolean(d) };
+  }
+
+  /** Punkt (lat, lon) → sortierte Liste der vnb_id ([] = unbekannt). */
+  async punkt(lat, lon) {
+    const g6 = geohash(lat, lon, 6);
+    const kachel = g6.slice(0, 4);
+    if (!this.kacheln.has(kachel)) {
+      this.kacheln.set(kachel, holeJson(this.fetch, `${this.basis}geo/${kachel}.json`));
+    }
+    const zellen = (await this.kacheln.get(kachel)) ?? {};
+    for (const k of [g6, g6.slice(0, 5)]) {
+      if (zellen[k]) return { vnb_ids: sortiert(zellen[k]), geohash: k };
+    }
+    return { vnb_ids: [], geohash: null };
+  }
+
+  /** Stammdaten eines Netzbetreibers oder null. */
+  async vnb(id) {
+    if (!this.vnbCache.has(id)) {
+      this.vnbCache.set(id, holeJson(this.fetch, `${this.basis}vnb/${id}.json`));
+    }
+    return this.vnbCache.get(id);
+  }
+
+  async meta() {
+    return holeJson(this.fetch, `${this.basis}meta.json`);
+  }
+}
+
+export const PAR14A_BASIS = "https://the78mole.github.io/Par14a-Database/";
+
+/**
+ * Links zur Par14a-Database: ermittelt das passende Jahr (aktuelles, sonst neuestes) und die
+ * vnb_id, die dort einen Eintrag haben. Fehler (offline, CORS) führen zu "keine Links".
+ */
+export async function par14aLinks(fetchFn = globalThis.fetch.bind(globalThis), heute = new Date()) {
+  try {
+    const jahre = (await holeJson(fetchFn, `${PAR14A_BASIS}daten/jahre.json`)) ?? [];
+    if (!jahre.length) return null;
+    const aktuell = String(heute.getFullYear());
+    const jahr = jahre.includes(aktuell) ? aktuell : [...jahre].sort().at(-1);
+    const eintraege = (await holeJson(fetchFn, `${PAR14A_BASIS}daten/${jahr}.json`)) ?? [];
+    const ids = new Set(eintraege.map((e) => String(e.vnb_id)));
+    return {
+      jahr,
+      ids,
+      url: (id) => (ids.has(String(id)) ? `${PAR14A_BASIS}#${jahr}/${id}` : null),
+    };
+  } catch {
+    return null;
+  }
+}
