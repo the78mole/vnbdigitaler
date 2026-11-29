@@ -3,7 +3,9 @@ repos:
     rev: v6.0.0
     hooks:
       - id: trailing-whitespace
+        exclude: ^data/gebiete/
       - id: end-of-file-fixer
+        exclude: ^data/gebiete/  # kompaktes GeoJSON ohne Zeilenende
       - id: check-yaml
       - id: check-toml
       - id: check-json
