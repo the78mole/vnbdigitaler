@@ -55,9 +55,16 @@ async function holeJson(fetchFn, url) {
   return r.json();
 }
 
-/** Sortiert numerisch und ohne Doppelte (vnb_id sind Ziffernfolgen). */
+/**
+ * Sortiert wie die Python-Seite und ohne Doppelte: reine Ziffernfolgen numerisch zuerst,
+ * danach alphanumerische vnb_id (neuere vnbdigital-IDs, z. B. "errAw7zCn7jKMaxfy") nach Codepunkt.
+ */
 export function sortiert(ids) {
-  return [...new Set(ids.map(String))].sort((a, b) => Number(a) - Number(b) || a.localeCompare(b));
+  const schluessel = (x) => (/^\d+$/.test(x) ? [0, Number(x), ""] : [1, 0, x]);
+  return [...new Set(ids.map(String))].sort((a, b) => {
+    const [ka, kb] = [schluessel(a), schluessel(b)];
+    return ka[0] - kb[0] || ka[1] - kb[1] || (ka[2] < kb[2] ? -1 : ka[2] > kb[2] ? 1 : 0);
+  });
 }
 
 export class Index {

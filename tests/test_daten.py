@@ -32,7 +32,7 @@ def test_vnb_eindeutig_und_sortiert(d):
     ids = [r["vnb_id"] for r in d["vnb"]]
     assert ids and len(ids) == len(set(ids))
     assert ids == daten.sortiert(ids)
-    assert all(re.fullmatch(r"\d+", i) for i in ids)
+    assert all(re.fullmatch(r"[0-9A-Za-z]+", i) for i in ids)  # meist Ziffern, neuere IDs alphanumerisch
     assert all(r["name"].strip() for r in d["vnb"])
 
 

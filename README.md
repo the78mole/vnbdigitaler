@@ -50,7 +50,8 @@ Basis-URL: `https://the78mole.github.io/vnbdigitaler/daten/v1/`
 
 Regeln:
 
-- `vnb_ids` ist sortiert (numerisch) und ohne Doppelte. Leere Liste oder HTTP 404 heißt
+- `vnb_ids` ist sortiert und ohne Doppelte: reine Ziffern-IDs numerisch zuerst, danach die
+  neueren alphanumerischen IDs von vnbdigital (z. B. `errAw7zCn7jKMaxfy`) nach Codepunkt. Leere Liste oder HTTP 404 heißt
   „unbekannt“.
 - **GPS-Abfrage:** Geohash der Länge 6 bilden, Kachel mit den ersten 4 Zeichen laden, erst den
   Geohash-6 nachsehen, dann die ersten 5 Zeichen.

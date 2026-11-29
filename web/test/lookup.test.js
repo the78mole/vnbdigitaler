@@ -32,6 +32,13 @@ describe("Hilfen", () => {
   });
   it("sortiert numerisch ohne Doppelte", () => {
     expect(sortiert(["1068", "135", "1068", 7])).toEqual(["7", "135", "1068"]);
+    expect(sortiert(["errA", "5o6c", "1068", "Zz", "135"])).toEqual([
+      "135",
+      "1068",
+      "5o6c",
+      "Zz",
+      "errA",
+    ]);
   });
 });
 
