@@ -2,7 +2,7 @@
 
 [![Release und Pages](https://github.com/the78mole/vnbdigitaler/actions/workflows/release.yml/badge.svg)](https://github.com/the78mole/vnbdigitaler/actions/workflows/release.yml)
 [![Tests](https://github.com/the78mole/vnbdigitaler/actions/workflows/test.yml/badge.svg)](https://github.com/the78mole/vnbdigitaler/actions/workflows/test.yml)
-[![License: Apache-2.0](https://img.shields.io/badge/code-Apache--2.0-blue)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/code-MIT-blue)](LICENSE)
 [![Data: CC BY 4.0](https://img.shields.io/badge/data-CC%20BY%204.0-lightgrey)](DATA_LICENSE)
 [![Renovate](https://img.shields.io/badge/renovate-enabled-brightgreen.svg)](https://renovatebot.com)
 [![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv)
@@ -166,7 +166,7 @@ npm test
 
 ## Lizenzen und Namensnennung
 
-- **Code:** [Apache-2.0](LICENSE).
+- **Code:** [MIT](LICENSE).
 - **Daten** (`data/`, die Dateien unter `daten/v1/`, `vnbdigitaler.sqlite`):
   [CC BY 4.0](DATA_LICENSE). Bitte nennen:
   **„vnbdigitaler (the78mole), CC BY 4.0“**, Quellen
