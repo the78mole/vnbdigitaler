@@ -128,9 +128,19 @@ export async function par14aLinks(fetchFn = globalThis.fetch.bind(globalThis), h
     const jahr = jahre.includes(aktuell) ? aktuell : [...jahre].sort().at(-1);
     const eintraege = (await holeJson(fetchFn, `${PAR14A_BASIS}daten/${jahr}.json`)) ?? [];
     const ids = new Set(eintraege.map((e) => String(e.vnb_id)));
+    const nachId = new Map(eintraege.map((e) => [String(e.vnb_id), e]));
     return {
       jahr,
       ids,
+      /** Preisblatt und Netzentgelt-Seite laut Par14a-Database, soweit vorhanden. */
+      preise: (id) => {
+        const e = nachId.get(String(id));
+        if (!e) return null;
+        return {
+          preisblatt_url: e.pb?.preisblatt_url ?? null,
+          netzentgelt_seite_url: e.netzentgelt_seite_url ?? null,
+        };
+      },
       url: (id) => (ids.has(String(id)) ? `${PAR14A_BASIS}#${jahr}/${id}` : null),
     };
   } catch {

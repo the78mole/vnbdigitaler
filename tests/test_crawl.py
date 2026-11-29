@@ -89,3 +89,26 @@ def test_plz_nicht_mehr_in_geonames_faellt_weg(ablage):
     b = crawl.crawl_plz(FakeClient(), ablage, ["22222"])
     assert [r["plz"] for r in daten.lies(ablage.plz)] == ["22222"]
     assert b.unterschiede("plz")[1] == ["11111"]
+
+
+def test_vnb_links_und_kontakt():
+    v = {
+        "_id": "7248",
+        "name": " SWM ",
+        "types": ["Niederspannung"],
+        "address": "Emmy-Noether-Straße 2",
+        "phone": "0800",
+        "contact": "a@b.de",
+        "publicRequired": True,
+        "services": [
+            {"type": {"type": "nap"}, "activated": True, "options": {}},
+            {"type": {"type": "link"}, "activated": True, "options": {"link": "https://n", "linkTab": "https://tab "}},
+        ],
+    }
+    z = crawl._vnb_zeile(v, "2026-11-29")
+    assert z["name"] == "SWM" and z["netzanschluss_url"] == "https://n" and z["tab_url"] == "https://tab"
+    assert z["veroeffentlichungspflichtig"] == "ja" and z["email"] == "a@b.de"
+    z2 = crawl._vnb_zeile(
+        {"_id": 1, "services": [{"type": {"type": "link"}, "activated": False, "options": {"link": "x"}}]}, ""
+    )
+    assert z2["netzanschluss_url"] == "" and z2["veroeffentlichungspflichtig"] == ""

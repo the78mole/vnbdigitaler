@@ -91,13 +91,24 @@ describe("Par14a-Links", () => {
   it("nimmt das aktuelle Jahr, sonst das neueste", async () => {
     const f = fakeFetch({
       "daten/jahre.json": ["2027", "2026"],
-      "daten/2026.json": [{ vnb_id: "179" }],
+      "daten/2026.json": [
+        {
+          vnb_id: "179",
+          netzentgelt_seite_url: "https://e/ne",
+          pb: { preisblatt_url: "https://e/pb.pdf" },
+        },
+      ],
       "daten/2027.json": [{ vnb_id: "1068" }],
     });
     const l = await par14aLinks(f, new Date("2026-06-01"));
     expect(l.jahr).toBe("2026");
     expect(l.url("179")).toBe("https://the78mole.github.io/Par14a-Database/#2026/179");
     expect(l.url("1068")).toBeNull();
+    expect(l.preise("179")).toEqual({
+      preisblatt_url: "https://e/pb.pdf",
+      netzentgelt_seite_url: "https://e/ne",
+    });
+    expect(l.preise("1068")).toBeNull();
     const l2 = await par14aLinks(f, new Date("2030-01-01"));
     expect(l2.jahr).toBe("2027");
   });

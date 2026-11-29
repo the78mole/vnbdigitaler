@@ -13,7 +13,8 @@ USER_AGENT = f"vnbdigitaler/{__version__} (+https://github.com/the78mole/vnbdigi
 SPANNUNG = ["Niederspannung"]
 
 VNB_QUERY = """query ($id: ID!) { vnb_vnb(id: $id) { ... on vnb_VNB {
-  _id name types website postcode city } } }"""
+  _id name types website postcode city address phone contact publicRequired
+  services { type { type } activated options } } } }"""
 
 
 class Gedrosselt(VNBDigitalClient):

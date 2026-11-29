@@ -51,6 +51,12 @@ async function zeige(titel, ids, zusatz) {
     const unter = el("div", { class: "links" });
     if (v?.website)
       unter.append(link(v.website, v.website.replace(/^https?:\/\//, "").replace(/\/$/, "")));
+    if (v?.netzanschluss_url) unter.append(link(v.netzanschluss_url, "Netzanschluss"));
+    if (v?.tab_url) unter.append(link(v.tab_url, "TAB"));
+    const preise = p14?.preise(id);
+    if (preise?.preisblatt_url) unter.append(link(preise.preisblatt_url, `Preisblatt ${p14.jahr}`));
+    else if (preise?.netzentgelt_seite_url)
+      unter.append(link(preise.netzentgelt_seite_url, "Netzentgelte"));
     const p = p14?.url(id);
     if (p) unter.append(link(p, `§14a-Netzentgelte ${p14.jahr}`));
     if (v?.ort_sitz)

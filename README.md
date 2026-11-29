@@ -32,8 +32,9 @@ Wallbox-Oberflächen (Tinkerforge WARP4), Home Assistant, evcc und Menschen.
 - „Meinen Standort verwenden“ (Geolocation des Browsers), oder
 - auf die Karte klicken.
 
-Angezeigt werden Name und Website des Netzbetreibers und, wenn vorhanden, ein Link zu seinen
-§14a-Netzentgelten. Direktlinks: `#plz=91058` oder `#punkt=49.2,11.6`.
+Angezeigt werden Name und Website des Netzbetreibers, die Seiten zum Netzanschluss und zu den
+Technischen Anschlussbedingungen (TAB) laut vnbdigital und, wenn die Par14a-Database den
+Netzbetreiber kennt, das Preisblatt und die §14a-Netzentgelte. Direktlinks: `#plz=91058` oder `#punkt=49.2,11.6`.
 
 ## Datenformat v1
 
@@ -43,7 +44,7 @@ Basis-URL: `https://the78mole.github.io/vnbdigitaler/daten/v1/`
 |---|---|
 | `plz/<plz>.json` | `{"plz": "94469", "vnb_ids": ["135", "1068"], "stand": "2026-11-29"}` |
 | `geo/<geohash4>.json` | `{"<geohash5 oder 6>": ["1068"], …}`, alle Zellen einer Geohash-4-Kachel |
-| `vnb/<vnb_id>.json` | `{"vnb_id", "name", "website", "plz_sitz", "ort_sitz", "spannungsebenen", "abgerufen_am"}` |
+| `vnb/<vnb_id>.json` | Stammdaten: `vnb_id, name, website, plz_sitz, ort_sitz, spannungsebenen, adresse, telefon, email, netzanschluss_url, tab_url, veroeffentlichungspflichtig, vnbdigital_url, abgerufen_am` |
 | `vnb.json` | `[{"vnb_id": "179", "name": "…"}, …]` für die Namenssuche |
 | `meta.json` | Format, Version, Stand, Quellen, Lizenz, Kennzahlen |
 | `../vnbdigitaler.sqlite` | alles in einer SQLite-Datei (auch im Release) |
@@ -126,7 +127,7 @@ Die CSV-Dateien in [`data/`](data/) sind die Quelle der Wahrheit:
 
 | Datei | Spalten |
 |---|---|
-| `vnb.csv` | `vnb_id, name, website, plz_sitz, ort_sitz, spannungsebenen, abgerufen_am` |
+| `vnb.csv` | `vnb_id, name, website, plz_sitz, ort_sitz, spannungsebenen, adresse, telefon, email, netzanschluss_url, tab_url, veroeffentlichungspflichtig, abgerufen_am` |
 | `plz.csv` | `plz, ort, bbox_w, bbox_s, bbox_o, bbox_n, abgerufen_am` (leeres `bbox`: vnbdigital kennt die PLZ nicht) |
 | `plz_vnb.csv` | `plz, vnb_id` |
 | `geo_vnb.csv` | `geohash, vnb_ids` (`\|`-Liste), `stufe` (`A`/`B`) |

@@ -12,7 +12,14 @@ def _fixture(ablage):
         daten.VNB_FELDER,
         [
             {"vnb_id": "135", "name": "Stadtwerke Deggendorf", "spannungsebenen": "Niederspannung"},
-            {"vnb_id": "179", "name": "ESTW", "website": "https://www.estw.de", "abgerufen_am": "2026-11-29"},
+            {
+                "vnb_id": "179",
+                "name": "ESTW",
+                "website": "https://www.estw.de",
+                "tab_url": "https://netze.estw.de/tab",
+                "veroeffentlichungspflichtig": "nein",
+                "abgerufen_am": "2026-11-29",
+            },
             {"vnb_id": "1068", "name": "Bayernwerk Netz GmbH"},
         ],
     )
@@ -59,7 +66,10 @@ def test_build_v1(ablage, tmp_path):
     }
     assert json.loads((v1 / "plz" / "01001.json").read_text())["vnb_ids"] == []
     assert json.loads((v1 / "geo" / "u277.json").read_text()) == {"u2770": ["135", "1068"], "u2771a": ["1068"]}
-    assert json.loads((v1 / "vnb" / "179.json").read_text())["website"] == "https://www.estw.de"
+    estw = json.loads((v1 / "vnb" / "179.json").read_text())
+    assert estw["website"] == "https://www.estw.de" and estw["tab_url"] == "https://netze.estw.de/tab"
+    assert estw["veroeffentlichungspflichtig"] is False and estw["netzanschluss_url"] is None
+    assert estw["vnbdigital_url"] == "https://www.vnbdigital.de/vnb/179"
     assert json.loads((v1 / "vnb" / "135.json").read_text())["spannungsebenen"] == ["Niederspannung"]
     assert [v["vnb_id"] for v in json.loads((v1 / "vnb.json").read_text())] == ["135", "179", "1068"]
     meta = json.loads((v1 / "meta.json").read_text())
@@ -73,6 +83,7 @@ def test_build_v1(ablage, tmp_path):
     ]
     assert con.execute("SELECT count(*) FROM geo_vnb").fetchone() == (4,)
     assert con.execute("SELECT name FROM plz_netzbetreiber WHERE plz='91058'").fetchone() == ("ESTW",)
+    assert con.execute("SELECT tab_url FROM vnb WHERE vnb_id='179'").fetchone() == ("https://netze.estw.de/tab",)
     assert con.execute("SELECT wert FROM meta WHERE schluessel='format'").fetchone() == ("v1",)
     con.close()
 

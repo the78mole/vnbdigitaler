@@ -5,7 +5,21 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-VNB_FELDER = ["vnb_id", "name", "website", "plz_sitz", "ort_sitz", "spannungsebenen", "abgerufen_am"]
+VNB_FELDER = [
+    "vnb_id",
+    "name",
+    "website",
+    "plz_sitz",
+    "ort_sitz",
+    "spannungsebenen",
+    "adresse",
+    "telefon",
+    "email",
+    "netzanschluss_url",
+    "tab_url",
+    "veroeffentlichungspflichtig",
+    "abgerufen_am",
+]
 PLZ_FELDER = ["plz", "ort", "bbox_w", "bbox_s", "bbox_o", "bbox_n", "abgerufen_am"]
 PLZ_VNB_FELDER = ["plz", "vnb_id"]
 GEO_FELDER = ["geohash", "vnb_ids", "stufe"]

@@ -110,7 +110,18 @@ def crawl_plz(
 # --- Stammdaten -----------------------------------------------------------------------------
 
 
+def _links(v: dict) -> tuple[str, str]:
+    """(Netzanschluss-Seite, TAB) aus dem Dienst „Netzanschluss“ (type link) in vnbdigital."""
+    for s in v.get("services") or []:
+        if (s.get("type") or {}).get("type") == "link" and s.get("activated"):
+            o = s.get("options") or {}
+            return (o.get("link") or "").strip(), (o.get("linkTab") or "").strip()
+    return "", ""
+
+
 def _vnb_zeile(v: dict, stand: str) -> dict[str, str]:
+    netzanschluss, tab = _links(v)
+    pflicht = v.get("publicRequired")
     return {
         "vnb_id": str(v["_id"]),
         "name": (v.get("name") or "").strip(),
@@ -118,6 +129,12 @@ def _vnb_zeile(v: dict, stand: str) -> dict[str, str]:
         "plz_sitz": v.get("postcode") or "",
         "ort_sitz": (v.get("city") or "").strip(),
         "spannungsebenen": "|".join(sorted(v.get("types") or [])),
+        "adresse": (v.get("address") or "").strip(),
+        "telefon": (v.get("phone") or "").strip(),
+        "email": (v.get("contact") or "").strip(),
+        "netzanschluss_url": netzanschluss,
+        "tab_url": tab,
+        "veroeffentlichungspflichtig": "" if pflicht is None else ("ja" if pflicht else "nein"),
         "abgerufen_am": stand,
     }
 

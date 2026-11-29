@@ -44,6 +44,13 @@ def _vnb_obj(r: dict[str, str]) -> dict:
         "plz_sitz": r["plz_sitz"] or None,
         "ort_sitz": r["ort_sitz"] or None,
         "spannungsebenen": daten.liste(r["spannungsebenen"]),
+        "adresse": r.get("adresse") or None,
+        "telefon": r.get("telefon") or None,
+        "email": r.get("email") or None,
+        "netzanschluss_url": r.get("netzanschluss_url") or None,
+        "tab_url": r.get("tab_url") or None,
+        "veroeffentlichungspflichtig": {"ja": True, "nein": False}.get(r.get("veroeffentlichungspflichtig", "")),
+        "vnbdigital_url": f"https://www.vnbdigital.de/vnb/{r['vnb_id']}",
         "abgerufen_am": r["abgerufen_am"] or None,
     }
 
@@ -115,7 +122,8 @@ SCHEMA = """
 CREATE TABLE meta (schluessel TEXT PRIMARY KEY, wert TEXT NOT NULL);
 CREATE TABLE vnb (
   vnb_id TEXT PRIMARY KEY, name TEXT NOT NULL, website TEXT, plz_sitz TEXT, ort_sitz TEXT,
-  spannungsebenen TEXT, abgerufen_am TEXT);
+  spannungsebenen TEXT, adresse TEXT, telefon TEXT, email TEXT, netzanschluss_url TEXT, tab_url TEXT,
+  veroeffentlichungspflichtig TEXT, abgerufen_am TEXT);
 CREATE TABLE plz (
   plz TEXT PRIMARY KEY, ort TEXT, bbox_w REAL, bbox_s REAL, bbox_o REAL, bbox_n REAL, abgerufen_am TEXT);
 CREATE TABLE plz_vnb (
@@ -148,8 +156,8 @@ def baue_sqlite(ablage: daten.Ablage, pfad: Path, meta: dict) -> None:
             [(k, v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)) for k, v in meta.items()],
         )
         con.executemany(
-            "INSERT INTO vnb VALUES (?,?,?,?,?,?,?)",
-            [tuple(r[k] or None for k in daten.VNB_FELDER) for r in daten.lies(ablage.vnb)],
+            f"INSERT INTO vnb VALUES ({','.join('?' * len(daten.VNB_FELDER))})",  # noqa: S608  nur Platzhalter
+            [tuple(r.get(k) or None for k in daten.VNB_FELDER) for r in daten.lies(ablage.vnb)],
         )
         con.executemany(
             "INSERT INTO plz VALUES (?,?,?,?,?,?,?)",
