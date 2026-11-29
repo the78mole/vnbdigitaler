@@ -104,7 +104,8 @@ Tabelle `gebiet` mit Index auf der bbox.
 4. Hat kein Kandidat Fläche in der Unterzelle: Stufe A bleibt stehen (lieber zu viele als keiner).
 5. Hat ein Kandidat kein Polygon, bleibt er überall dort Kandidat, wo ein anderer Fläche hat.
 
-Die Ergebnisse je Unterzelle stehen in `data/geo_b.csv`. Stufe B braucht keine Abfragen und ist in
+Die Ergebnisse je Unterzelle stehen als Zwischendatei in `data/cache/geo_b.csv` (nicht
+eingecheckt). Stufe B braucht keine Abfragen und ist in
 wenigen Minuten neu gerechnet.
 
 Verworfen: Punktabfragen (Mitte und Ecken jeder Geohash-6-Unterzelle über `vnb_coordinates`)
