@@ -112,3 +112,13 @@ def test_stufe_b_aus_gebieten(ablage):
     westen = geo.suche(g, (s + n) / 2, w + 0.001)
     osten = geo.suche(g, (s + n) / 2, o - 0.001)
     assert westen == ["1", "3"] and osten == ["2", "3"]  # 3 ohne Polygon bleibt vorsichtshalber dabei
+
+
+def test_ungueltige_polygone_werden_repariert(ablage):
+    # Schleife (Achterform) ist ungültig
+    p = gebiete.pfad(ablage, "7")
+    p.parent.mkdir(parents=True)
+    acht = {"type": "Polygon", "coordinates": [[[0, 0], [1, 1], [1, 0], [0, 1], [0, 0]]]}
+    p.write_text(json.dumps({"type": "Feature", "properties": {}, "geometry": acht}))
+    g = gebiete.alle_gebiete(ablage)["7"]
+    assert g.is_valid and g.area > 0

@@ -74,8 +74,8 @@ class Ablage:
 
     @property
     def geo_b(self) -> Path:
-        """Ergebnisse der Stufe B je Geohash-6-Zelle (Zwischenstand, macht nach Abbruch weiter)."""
-        return self.wurzel / "geo_b.csv"
+        """Ergebnisse der Stufe B je Geohash-6-Zelle (Zwischendatei, aus den Polygonen neu berechenbar)."""
+        return self.cache / "geo_b.csv"
 
     @property
     def cache(self) -> Path:

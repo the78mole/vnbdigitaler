@@ -146,7 +146,6 @@ Die CSV-Dateien in [`data/`](data/) sind die Quelle der Wahrheit:
 | `plz.csv` | `plz, ort, bbox_w, bbox_s, bbox_o, bbox_n, abgerufen_am` (leeres `bbox`: vnbdigital kennt die PLZ nicht) |
 | `plz_vnb.csv` | `plz, vnb_id` |
 | `geo_vnb.csv` | `geohash, vnb_ids` (`\|`-Liste), `stufe` (`A`/`B`) |
-| `geo_b.csv` | Zwischenstand der Stufe B je Geohash-6-Zelle |
 | `gebiete/<vnb_id>.geojson` | Netzgebiet (Niederspannung) je VNB |
 
 Vierteljährlich (und von Hand startbar) holt der Workflow

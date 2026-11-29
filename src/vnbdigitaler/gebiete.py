@@ -18,7 +18,7 @@ import time
 from collections.abc import Callable
 
 import mapbox_vector_tile
-from shapely import STRtree
+from shapely import STRtree, clip_by_rect, make_valid
 from shapely.geometry import box as rechteck
 from shapely.geometry import mapping, shape
 from shapely.ops import unary_union
@@ -211,7 +211,10 @@ def alle_gebiete(ablage: daten.Ablage) -> dict[str, object]:
         for p in sorted(d.glob("*.geojson")):
             g = json.loads(p.read_text(encoding="utf-8")).get("geometry")
             if g:
-                gebiete[p.stem] = shape(g)
+                geo = shape(g)
+                if not geo.is_valid:  # Vereinfachen und Runden können Polygone ungültig machen
+                    geo = make_valid(geo)
+                gebiete[p.stem] = geo
     return gebiete
 
 
@@ -231,30 +234,39 @@ def stufe_b_aus_gebieten(ablage: daten.Ablage) -> tuple[int, list[str]]:
     if ohne:
         hinweise.append(f"kein Netzgebiet für {', '.join(ohne)}: bleiben in Stufe A Kandidat")
     fremd = 0
+    # hierarchisch zuschneiden: große Polygone nur einmal je Geohash-4-Kachel schneiden
+    je_kachel: dict[str, list[str]] = {}
     for gh5 in mehrere:
-        kandidaten = a[gh5]
-        for kind in geohash.kinder(gh5):
-            zelle = rechteck(*geohash.bbox(kind))
-            flaeche = zelle.area
-            treffer = set()
-            for j in baum.query(zelle):
-                vid = ids[int(j)]
-                g = gebiete[vid]
-                if g.intersects(zelle) and g.intersection(zelle).area >= MIN_FLAECHE * flaeche:
-                    treffer.add(vid)
-            if treffer - kandidaten:
-                fremd += 1
-            treffer &= kandidaten
-            if treffer and kandidaten - set(gebiete):
-                treffer |= kandidaten - set(gebiete)  # ohne Polygon: vorsichtshalber dabei
-            fertig[kind] = {
-                "geohash": kind,
-                "vnb_ids": daten.text(treffer),
-                "punkte": 0,
-                "treffer": len(treffer),
-                "abgerufen_am": stand,
-                "a_ids": daten.text(kandidaten),
-            }
+        je_kachel.setdefault(gh5[:4], []).append(gh5)
+    for gh4, zellen in sorted(je_kachel.items()):
+        b4 = geohash.bbox(gh4)
+        stuecke4 = {}
+        for j in baum.query(rechteck(*b4)):
+            vid = ids[int(j)]
+            st = clip_by_rect(gebiete[vid], *b4)
+            if not st.is_empty:
+                stuecke4[vid] = st
+        for gh5 in zellen:
+            kandidaten = a[gh5]
+            b5 = geohash.bbox(gh5)
+            stuecke5 = {v: st for v, g in stuecke4.items() if not (st := clip_by_rect(g, *b5)).is_empty}
+            for kind in geohash.kinder(gh5):
+                b6 = geohash.bbox(kind)
+                flaeche = (b6[2] - b6[0]) * (b6[3] - b6[1])
+                treffer = {v for v, g in stuecke5.items() if clip_by_rect(g, *b6).area >= MIN_FLAECHE * flaeche}
+                if treffer - kandidaten:
+                    fremd += 1
+                treffer &= kandidaten
+                if treffer and kandidaten - set(gebiete):
+                    treffer |= kandidaten - set(gebiete)  # ohne Polygon: vorsichtshalber dabei
+                fertig[kind] = {
+                    "geohash": kind,
+                    "vnb_ids": daten.text(treffer),
+                    "punkte": 0,
+                    "treffer": len(treffer),
+                    "abgerufen_am": stand,
+                    "a_ids": daten.text(kandidaten),
+                }
     if fremd:
         hinweise.append(
             f"{fremd} Geohash-6-Zellen schneiden Netzgebiete, die nicht in Stufe A stehen (Lücke im PLZ-Index?)"
