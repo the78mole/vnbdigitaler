@@ -130,12 +130,14 @@ async function suchepunkt(lat, lon, quelle) {
   try {
     if (marker) marker.setLatLng([lat, lon]);
     else marker = L.marker([lat, lon]).addTo(karte);
-    const [r, imGebiet] = await Promise.all([
+    const [r, nah] = await Promise.all([
       index.punkt(lat, lon),
       index.gebieteAm(lat, lon).catch(() => null),
     ]);
+    const imGebiet = nah?.drin ?? null;
     const pos = `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
-    const ids = r.vnb_ids.length ? r.vnb_ids : (imGebiet ?? []);
+    // Polygone mit Sicherheitsabstand gehen vor; der Geohash-Index ist der Rückfall
+    const ids = nah?.kandidaten.length ? nah.kandidaten : r.vnb_ids;
     await zeige(`${quelle} ${pos}`, ids, r.geohash ? `Geohash-Zelle ${r.geohash}` : null, imGebiet);
     zeichne(ids, false);
     history.replaceState(null, "", `#punkt=${lat.toFixed(5)},${lon.toFixed(5)}`);

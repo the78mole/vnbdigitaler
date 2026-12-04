@@ -197,6 +197,7 @@ def baue_sqlite(ablage: daten.Ablage, pfad: Path, meta: dict) -> None:
     pfad.parent.mkdir(parents=True, exist_ok=True)
     tmp = pfad.with_suffix(".tmp")
     tmp.unlink(missing_ok=True)
+    stand_gebiete = {r["vnb_id"]: r for r in daten.lies(ablage.wurzel / "gebiete.csv")}
     con = sqlite3.connect(tmp)
     try:
         con.executescript(SCHEMA)
@@ -233,7 +234,7 @@ def baue_sqlite(ablage: daten.Ablage, pfad: Path, meta: dict) -> None:
                     vid,
                     *_bbox(f["geometry"]),
                     json.dumps(f["geometry"], separators=(",", ":")),
-                    f["properties"].get("abgerufen_am"),
+                    stand_gebiete.get(vid, {}).get("abgerufen_am") or None,
                 )
                 for vid, f in lies_gebiete(ablage)
                 if f.get("geometry")

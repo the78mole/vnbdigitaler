@@ -52,6 +52,7 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("gebiete", help="Netzgebiete (Niederspannung) als Polygone aus den Vektorkacheln")
     p.add_argument("--alter", type=int, default=80, help="neu laden, wenn älter als so viele Tage")
     p.add_argument("--nur", help="nur diese vnb_id, durch Komma getrennt")
+    p.add_argument("--max-minuten", type=float, help="Lauf nach so vielen Minuten sauber beenden (für CI)")
 
     p = sub.add_parser("geo", help="GPS-Index (Stufe A immer, Stufe B mit --stufe-b)")
     p.add_argument(
@@ -95,7 +96,9 @@ def main(argv: list[str] | None = None) -> int:
     client = Gedrosselt(abstand=a.abstand)
     if a.befehl == "gebiete":
         nur = a.nur.split(",") if a.nur else None
-        n, hinweise = gebiete.crawl_gebiete(client, ablage, alter_tage=a.alter, nur=nur, nach_vnb=hook)
+        n, hinweise = gebiete.crawl_gebiete(
+            client, ablage, alter_tage=a.alter, nur=nur, max_minuten=a.max_minuten, nach_vnb=hook
+        )
         print(f"{n} Netzgebiete geladen, {client.anzahl} Abfragen", file=sys.stderr)
         text = "\n".join(f"- {h}" for h in hinweise)
         print(text)

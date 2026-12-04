@@ -67,6 +67,36 @@ export function enthaelt(geometrie, lon, lat) {
   );
 }
 
+export const SICHERHEITSABSTAND_M = 25;
+
+/** Kürzester Abstand in Metern vom Punkt zum Rand eines Polygons (lokal eben genähert). */
+export function abstandZumRand(geometrie, lon, lat) {
+  const kx = 111320 * Math.cos((lat * Math.PI) / 180);
+  const ky = 111320;
+  const polygone =
+    geometrie.type === "Polygon"
+      ? [geometrie.coordinates]
+      : geometrie.type === "MultiPolygon"
+        ? geometrie.coordinates
+        : [];
+  let best = Infinity;
+  for (const poly of polygone) {
+    for (const ring of poly) {
+      for (let i = 1; i < ring.length; i++) {
+        const ax = (ring[i - 1][0] - lon) * kx;
+        const ay = (ring[i - 1][1] - lat) * ky;
+        const bx = (ring[i][0] - lon) * kx;
+        const by = (ring[i][1] - lat) * ky;
+        const dx = bx - ax;
+        const dy = by - ay;
+        const t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / (dx * dx + dy * dy || 1)));
+        best = Math.min(best, Math.hypot(ax + t * dx, ay + t * dy));
+      }
+    }
+  }
+  return best;
+}
+
 /** Fünf Ziffern? Führende Nullen zählen (01067 Dresden). */
 export function istPlz(text) {
   return /^\d{5}$/.test(String(text).trim());
@@ -139,21 +169,32 @@ export class Index {
   }
 
   /**
-   * Netzgebiete, in denen der Punkt liegt: erst über die bbox in gebiete.json vorfiltern,
-   * dann nur die passenden GeoJSON-Dateien laden und Punkt-in-Polygon prüfen.
+   * Netzgebiete am Punkt, mit Sicherheitsabstand: erst über die bbox in gebiete.json vorfiltern
+   * (um den Abstand erweitert), dann nur die passenden GeoJSON-Dateien laden.
+   * Ergebnis: `kandidaten` (im Gebiet oder näher als `abstandM`), `drin` (genau im Gebiet).
    */
-  async gebieteAm(lat, lon) {
+  async gebieteAm(lat, lon, abstandM = SICHERHEITSABSTAND_M) {
     this.verzeichnis ??= holeJson(this.fetch, `${this.basis}gebiete.json`);
     const liste = (await this.verzeichnis) ?? [];
-    const kandidaten = liste.filter(
-      ({ bbox: [w, s, o, n] }) => lon >= w && lon <= o && lat >= s && lat <= n,
+    const dLat = abstandM / 111320;
+    const dLon = abstandM / (111320 * Math.cos((lat * Math.PI) / 180));
+    const vorauswahl = liste.filter(
+      ({ bbox: [w, s, o, n] }) =>
+        lon >= w - dLon && lon <= o + dLon && lat >= s - dLat && lat <= n + dLat,
     );
-    const treffer = [];
-    for (const k of kandidaten) {
+    const kandidaten = [];
+    const drin = [];
+    for (const k of vorauswahl) {
       const f = await this.gebiet(k.vnb_id);
-      if (f?.geometry && enthaelt(f.geometry, lon, lat)) treffer.push(k.vnb_id);
+      if (!f?.geometry) continue;
+      if (enthaelt(f.geometry, lon, lat)) {
+        drin.push(k.vnb_id);
+        kandidaten.push(k.vnb_id);
+      } else if (abstandZumRand(f.geometry, lon, lat) < abstandM) {
+        kandidaten.push(k.vnb_id);
+      }
     }
-    return sortiert(treffer);
+    return { kandidaten: sortiert(kandidaten), drin: sortiert(drin) };
   }
 
   async meta() {

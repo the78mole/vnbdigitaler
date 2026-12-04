@@ -48,8 +48,8 @@ jobs:
       - name: Stammdaten für neue vnb_id
         run: uv run vnbdigitaler vnb --fehlende
 
-      - name: Netzgebiete (Polygone)
-        run: uv run vnbdigitaler --bericht bericht_gebiete.md gebiete --alter 80
+      - name: Netzgebiete (Polygone, Teilaktualisierung; den Rest erledigt gebiete.yml)
+        run: uv run vnbdigitaler --bericht bericht_gebiete.md gebiete --alter 80 --max-minuten 60
         continue-on-error: true
 
       - name: GPS-Index Stufe A und B aus den Netzgebieten

@@ -1,5 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
-import { Index, enthaelt, geohash, istPlz, par14aLinks, sortiert } from "../src/lookup.js";
+import {
+  Index,
+  abstandZumRand,
+  enthaelt,
+  geohash,
+  istPlz,
+  par14aLinks,
+  sortiert,
+} from "../src/lookup.js";
 
 function fakeFetch(dateien) {
   const fn = vi.fn(async (url) => {
@@ -140,6 +148,9 @@ describe("Netzgebiete", () => {
     };
     expect(enthaelt(multi, 5.5, 5.5)).toBe(true);
     expect(enthaelt({ type: "Point", coordinates: [0, 0] }, 0, 0)).toBe(false);
+    // Abstand: 0,001° Breite ≈ 111 m
+    expect(abstandZumRand(poly, 5, 10.001)).toBeCloseTo(111.3, 0);
+    expect(abstandZumRand({ type: "Point", coordinates: [0, 0] }, 0, 0)).toBe(Infinity);
   });
   it("filtert über die bbox und lädt nur passende Gebiete", async () => {
     const f = fakeFetch({
@@ -156,8 +167,16 @@ describe("Netzgebiete", () => {
       },
     });
     const idx = new Index("./daten/v1/", f);
-    expect(await idx.gebieteAm(49.6, 11.0)).toEqual(["179"]);
-    expect(await idx.gebieteAm(49.52, 11.0)).toEqual(["179", "1068"]);
+    expect(await idx.gebieteAm(49.6, 11.0)).toEqual({ kandidaten: ["179"], drin: ["179"] });
+    expect(await idx.gebieteAm(49.52, 11.0)).toEqual({
+      kandidaten: ["179", "1068"],
+      drin: ["179", "1068"],
+    });
+    // 10 m nördlich der Bayernwerk-Grenze (49.55): drin nur ESTW, Kandidat auch Bayernwerk
+    const nah = await idx.gebieteAm(49.55 + 10 / 111320, 11.0);
+    expect(nah).toEqual({ kandidaten: ["179", "1068"], drin: ["179"] });
+    // 100 m nördlich: Bayernwerk fällt raus
+    expect((await idx.gebieteAm(49.55 + 100 / 111320, 11.0)).kandidaten).toEqual(["179"]);
     expect(f.mock.calls.some(([u]) => u.includes("7248"))).toBe(false);
   });
 });

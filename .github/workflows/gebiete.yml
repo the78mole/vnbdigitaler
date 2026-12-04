@@ -1,17 +1,21 @@
 name: Netzgebiete aktualisieren
 
-# Manuell: Netzgebiet-Polygone (Niederspannung) aus den Vektorkacheln von vnbdigital laden,
-# daraus den GPS-Index (Stufe A und B) neu berechnen und die Änderungen als Pull Request
-# vorschlagen. Für alle ~800 VNB dauert der Abruf etwa 35 Minuten, Stufe B unter einer Minute.
-# Der vierteljährliche Lauf in crawl.yml macht dasselbe nach PLZ- und Stammdatenabruf.
+# Manuell: Netzgebiet-Polygone (Niederspannung) in voller Detailstufe aus den Vektorkacheln von
+# vnbdigital laden, daraus den GPS-Index (Stufe A und B) neu berechnen und als Pull Request
+# vorschlagen.
+#
+# Ein vollständiger Abruf dauert etwa 19 Stunden (Zoom 14 entlang aller Grenzen), ein Lauf auf
+# GitHub höchstens 6. Deshalb arbeitet jeder Lauf mit einem Zeitbudget und schreibt seinen Stand
+# auf den Branch daten/netzgebiete. Der nächste Lauf macht dort weiter, bis alle VNB frisch sind
+# (etwa 4 Läufe). Der Pull Request wird bei jedem Lauf aktualisiert.
 
 on:
   workflow_dispatch:
     inputs:
       alter:
-        description: "Netzgebiete neu laden, die älter als so viele Tage sind (0 = alle)"
+        description: "Netzgebiete neu laden, die älter als so viele Tage sind (für einen vollen Neuabruf über mehrere Läufe: 7)"
         type: string
-        default: "0"
+        default: "7"
       nur:
         description: "nur diese vnb_id, durch Komma getrennt (leer = alle mit Niederspannung)"
         type: string
@@ -25,23 +29,45 @@ concurrency:
   group: crawl
   cancel-in-progress: false
 
+env:
+  BRANCH: daten/netzgebiete
+
 jobs:
   gebiete:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 355
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Auf dem Arbeitsbranch weitermachen, falls es ihn schon gibt
+        run: |
+          if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null; then
+            git checkout -B "$BRANCH" "origin/$BRANCH"
+            git merge --no-edit origin/main || { git merge --abort; git checkout -B "$BRANCH" origin/main; }
+          else
+            git checkout -B "$BRANCH"
+          fi
+
+      - name: Zwischenstand der groben Flächen (Durchgang 1)
+        uses: actions/cache@v6
+        with:
+          path: data/cache/grob
+          key: gebiete-grob-${{ github.run_id }}
+          restore-keys: gebiete-grob-
+
       - uses: astral-sh/setup-uv@v10.4.0
         with:
           python-version: "3.12"
       - run: uv sync --locked
 
-      - name: Netzgebiete laden
+      - name: Netzgebiete laden (Zeitbudget 300 min)
         env:
           ALTER: ${{ inputs.alter }}
           NUR: ${{ inputs.nur }}
         run: |
-          args=(--alter "${ALTER:-0}")
+          args=(--alter "${ALTER:-7}" --max-minuten 300)
           [ -n "$NUR" ] && args+=(--nur "$NUR")
           uv run vnbdigitaler --bericht bericht_gebiete.md gebiete "${args[@]}"
 
@@ -51,27 +77,33 @@ jobs:
       - name: Tests auf den neuen Daten
         run: uv run pytest -q
 
-      - name: Bericht
+      - name: Stand committen und Pull Request aktualisieren
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
+          git add data/gebiete.csv data/gebiete data/geo_vnb.csv
+          if git diff --cached --quiet; then
+            echo "Keine Änderungen." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          offen=$(grep -c "Zeitbudget erreicht" bericht_gebiete.md || true)
+          git commit -q -s -m "data: Netzgebiete und GPS-Index (Lauf ${{ github.run_id }})"
+          git push origin "HEAD:$BRANCH"
           {
-            echo "Netzgebiete aus den Vektorkacheln von vnbdigital.de neu geladen ($(date -I))."
+            echo "Netzgebiete aus den Vektorkacheln von vnbdigital.de ($(date -I))."
+            [ "$offen" != "0" ] && echo && echo "**Noch nicht vollständig:** Zeitbudget erreicht, bitte den Workflow erneut starten."
             echo
             echo "<details><summary>Netzgebiete</summary>"; echo; cat bericht_gebiete.md; echo; echo "</details>"
             echo
-            echo "<details><summary>GPS-Index</summary>"; echo; cat bericht_geo.md; echo; echo "</details>"
-          } > bericht.md
-          head -c 60000 bericht.md > pr_body.md
-          cat bericht.md >> "$GITHUB_STEP_SUMMARY"
-
-      - uses: peter-evans/create-pull-request@v8
-        with:
-          branch: daten/netzgebiete
-          delete-branch: true
-          add-paths: |
-            data/geo_vnb.csv
-            data/gebiete/*.geojson
-          commit-message: "data: Netzgebiete und GPS-Index neu berechnet (${{ github.run_id }})"
-          signoff: true
-          title: "data: Netzgebiete und GPS-Index aktualisiert"
-          body-path: pr_body.md
-          labels: daten
+            echo "<details><summary>GPS-Index</summary>"; echo; head -c 40000 bericht_geo.md; echo; echo "</details>"
+          } > pr_body.md
+          cat pr_body.md >> "$GITHUB_STEP_SUMMARY"
+          if gh pr view "$BRANCH" --json state --jq .state 2>/dev/null | grep -q OPEN; then
+            gh pr edit "$BRANCH" --body-file pr_body.md
+          else
+            gh pr create --head "$BRANCH" --base main --title "data: Netzgebiete und GPS-Index aktualisiert" \
+              --body-file pr_body.md --label daten || gh pr create --head "$BRANCH" --base main \
+              --title "data: Netzgebiete und GPS-Index aktualisiert" --body-file pr_body.md
+          fi

@@ -53,8 +53,8 @@ def _fixture(ablage):
 
     from vnbdigitaler import gebiete
 
-    gebiete.schreibe_gebiet(ablage, "179", "ESTW", box(10.9, 49.5, 11.1, 49.7), "2026-11-29", 4)
-    gebiete.schreibe_gebiet(ablage, "135", "SW", None, "2026-11-29", 0)
+    gebiete.schreibe_gebiet(ablage, "179", "ESTW", box(10.9, 49.5, 11.1, 49.7))
+    gebiete.schreibe_gebiet(ablage, "135", "SW", None)
     daten.schreibe_geo(
         ablage.geo, {"u0zpr": (["179"], "A"), "u2770": (["135", "1068"], "A"), "u2771a": (["1068"], "B")}
     )
@@ -85,7 +85,7 @@ def test_build_v1(ablage, tmp_path):
     assert json.loads((v1 / "gebiete.json").read_text()) == [
         {"vnb_id": "179", "name": "ESTW", "bbox": [10.9, 49.5, 11.1, 49.7], "geojson": "gebiet/179.geojson"}
     ]
-    assert json.loads((v1 / "gebiet" / "179.geojson").read_text())["geometry"]["type"] == "Polygon"
+    assert json.loads((v1 / "gebiet" / "179.geojson").read_text())["geometry"]["type"] == "MultiPolygon"
     assert not (v1 / "gebiet" / "135.geojson").exists()
 
     con = sqlite3.connect(ziel / "vnbdigitaler.sqlite")
