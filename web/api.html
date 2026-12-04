@@ -73,7 +73,10 @@
           </tr>
           <tr>
             <td><code>gebiet/&lt;vnb_id&gt;.geojson</code></td>
-            <td>Netzgebiet (Niederspannung) als GeoJSON-Feature, WGS84, etwa 5 m genau</td>
+            <td>
+              Netzgebiet (Niederspannung) als GeoJSON-MultiPolygon, WGS84, unverändert aus
+              vnbdigital (volle Detailstufe, etwa 0,4 m)
+            </td>
           </tr>
           <tr>
             <td><code>meta.json</code></td>
@@ -133,7 +136,9 @@ curl -s https://the78mole.github.io/vnbdigitaler/daten/v1/vnb/1068.json</code></
         Wer es genau braucht (oder genug Speicher hat), lädt <code>gebiete.json</code>, behält nur
         die Netzbetreiber, deren <code>bbox</code> den Punkt enthält, lädt deren GeoJSON und prüft
         Punkt-in-Polygon (Löcher beachten). Meist bleiben nach der bbox nur wenige Dateien übrig.
-        Der Geohash-Index oben ist aus genau diesen Polygonen berechnet.
+        Bitte einen <strong>Sicherheitsabstand von 25 m</strong> einrechnen: Jeder Netzbetreiber,
+        dessen Gebiet näher als 25 m am Punkt liegt, ist Kandidat (bbox entsprechend erweitern). Der
+        Geohash-Index oben ist aus genau diesen Polygonen mit demselben Abstand berechnet.
       </p>
 
       <h2>Neu laden mit If-None-Match</h2>

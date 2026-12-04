@@ -77,8 +77,10 @@ Regeln:
 - **GPS-Abfrage (optional):** Geohash der Länge 6 bilden, Kachel mit den ersten 4 Zeichen laden,
   erst den Geohash-6 nachsehen, dann die ersten 5 Zeichen.
 - **GPS mit Polygonen (optional, am genauesten):** `gebiete.json` laden, nur die VNB behalten, deren `bbox` den Punkt
-  enthält, deren GeoJSON laden und Punkt-in-Polygon prüfen. Die Polygone stammen aus den
-  Vektorkacheln der vnbdigital-Karte (Auflösung etwa 5–10 m, vereinfacht auf etwa 5 m).
+  enthält, deren GeoJSON laden und Punkt-in-Polygon prüfen. Dabei einen **Sicherheitsabstand
+  von 25 m** einrechnen: Jeder VNB, dessen Gebiet näher als 25 m am Punkt liegt, ist Kandidat.
+  Die Polygone stammen unverändert aus den Vektorkacheln der vnbdigital-Karte (volle
+  Detailstufe, etwa 0,4 m).
 - `v1` ändert sich nur kompatibel (neue Felder sind möglich). Ein inkompatibles Format bekommt den
   Pfad `v2`.
 - Daten ändern sich höchstens vierteljährlich. Bitte mit `If-None-Match` (ETag) neu laden statt
@@ -169,14 +171,16 @@ Details im [Konzept](docs/KONZEPT.md). Kurz:
    Treffer kommen die Netzbetreiber (Niederspannung) und das umschließende Rechteck (`bbox`) der
    PLZ-Fläche.
 3. **Netzgebiete** (`vnbdigitaler gebiete`): Die Karte von vnbdigital lädt die Netzgebiete auch
-   als Vektorkacheln. Je VNB werden die Kacheln über seine bbox geladen und die
-   Niederspannungsflächen zu einem Polygon zusammengesetzt (`data/gebiete/<vnb_id>.geojson`).
+   als Vektorkacheln. Je VNB kommt die Fläche aus Zoom 10, die Grenzen in voller Detailstufe aus
+   Zoom 14. Gespeichert wird ohne Vereinfachung und diff-freundlich (ein Punkt je Zeile, feste
+   Reihenfolge) in `data/gebiete/<vnb_id>.geojson`.
 4. **GPS-Index** (`vnbdigitaler geo`):
    - Stufe A: Für jede Geohash-5-Zelle die Vereinigung der `vnb_id` aller PLZ, deren `bbox` die
      Zelle schneidet. Eine sichere Obermenge, ohne zusätzliche Abfragen.
    - Stufe B (`--stufe-b`): Zellen mit mehreren Kandidaten werden in Geohash-6-Unterzellen
-     geteilt und lokal mit den Netzgebiet-Polygonen geschnitten, ohne weitere Abfragen.
-     Übernommen wird nur eine Teilmenge der Stufe A.
+     geteilt und lokal mit den Netzgebiet-Polygonen geschnitten, ohne weitere Abfragen. Ein VNB
+     zählt, wenn sein Gebiet näher als 25 m liegt (Sicherheitsabstand). Übernommen wird nur eine
+     Teilmenge der Stufe A.
 5. **Build** (`vnbdigitaler build`): Pseudo-Datenbank v1 und SQLite.
 
 Die CSV-Dateien in [`data/`](data/) sind die Quelle der Wahrheit:
@@ -187,11 +191,13 @@ Die CSV-Dateien in [`data/`](data/) sind die Quelle der Wahrheit:
 | `plz.csv` | `plz, ort, bbox_w, bbox_s, bbox_o, bbox_n, abgerufen_am` (leeres `bbox`: vnbdigital kennt die PLZ nicht) |
 | `plz_vnb.csv` | `plz, vnb_id` |
 | `geo_vnb.csv` | `geohash, vnb_ids` (`\|`-Liste), `stufe` (`A`/`B`) |
-| `gebiete/<vnb_id>.geojson` | Netzgebiet (Niederspannung) je VNB |
+| `gebiete/<vnb_id>.geojson` | Netzgebiet (Niederspannung) je VNB, ein Punkt je Zeile |
+| `gebiete.csv` | `vnb_id, name, abgerufen_am, zoom, kacheln_grob, kacheln_fein, punkte` |
 
 Nur die Netzgebiete und den GPS-Index erneuert der von Hand startbare Workflow
-[`gebiete.yml`](.github/workflows/gebiete.yml) (Polygon-Abruf etwa 35 Minuten, dann Stufe B,
-Tests und ein Pull Request).
+[`gebiete.yml`](.github/workflows/gebiete.yml). Ein voller Abruf dauert etwa 19 Stunden. Jeder
+Lauf hat deshalb ein Zeitbudget von 5 Stunden, schreibt seinen Stand auf den Branch
+`daten/netzgebiete` und aktualisiert dort einen Pull Request. Ein erneuter Start macht weiter.
 
 Vierteljährlich (und von Hand startbar) holt der Workflow
 [`crawl.yml`](.github/workflows/crawl.yml) die Daten neu und legt einen Pull Request mit einem
@@ -211,7 +217,7 @@ uv run vnbdigitaler plz --nur 91058,94469
 uv run vnbdigitaler plz             # alle PLZ, ca. 3–4 h
 uv run vnbdigitaler vnb             # Stammdaten aller ca. 800 VNB, ca. 10 min
 uv run vnbdigitaler geo             # Stufe A und Zusammenführen
-uv run vnbdigitaler gebiete         # Netzgebiete als Polygone, ca. 1 h, macht nach Abbruch weiter
+uv run vnbdigitaler gebiete         # Netzgebiete in voller Detailstufe, ca. 19 h, macht nach Abbruch weiter
 uv run vnbdigitaler geo --stufe-b   # Stufe B aus den Polygonen, wenige Minuten, ohne Abfragen
 uv run vnbdigitaler build           # nach web/public/daten
 ```

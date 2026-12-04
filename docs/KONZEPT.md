@@ -83,22 +83,47 @@ vnbdigital.de lädt den Layer `VNBGeoFeatures` aber nicht nur als Bild, sondern 
 `FORMAT=application/vnd.mapbox-vector-tile`, `SRS=EPSG:900913`, rasterbündige XYZ-Kacheln).
 Jedes Feature trägt `properties.vnbId`, `properties.voltageTypes` und die Fläche.
 
-`vnbdigitaler gebiete` holt je VNB die `layerUrl` und `bbox` (`vnb_vnb`), lädt die Vektorkacheln
-über die bbox auf Zoomstufe 10 (4096 Einheiten je Kachel, etwa 6–10 m), behält die Features mit
-Niederspannung, vereinigt die Kachelstücke und speichert das Ergebnis vereinfacht (etwa 5 m) als
-`data/gebiete/<vnb_id>.geojson`. Für alle rund 800 VNB mit Niederspannung dauert das etwa
-35 Minuten (geprüft am 2026-11-29).
+Gespeichert werden die Netzgebiete so genau, wie vnbdigital sie ausliefert. Der Kachel-Server
+dünnt die Grenzen auf niedrigen Zoomstufen aus. Gemessen am 2026-12-04 an einer Grenzkachel von
+ESTW: Zoom 13 → 14 verschiebt die Grenze um 0,4 m, Zoom 16 → 17 nur noch um 0,06 m. Zoom 14 ist
+damit praktisch die volle Detailstufe (eine Kacheleinheit sind dort etwa 0,4 m).
+
+`vnbdigitaler gebiete` arbeitet in zwei Durchgängen:
+
+1. **Grob:** je VNB `layerUrl` und `bbox` (`vnb_vnb`), dann alle Kacheln der bbox auf Zoom 10
+   (rund 5.900 Kacheln für alle VNB, etwa 1 Stunde). Ergibt die Fläche jedes VNB.
+2. **Fein:** auf Zoom 14 nur die Kacheln, durch die eine Grenze läuft (die eigene oder die eines
+   anderen VNB, damit Enklaven erhalten bleiben; 30 m Puffer um die groben Grenzen). In diesen
+   Kacheln ersetzt die feine Geometrie die grobe. Außerhalb ist die grobe Fläche exakt, weil
+   dort keine Grenze verläuft. Rund 110.000 Kacheln, etwa 18 Stunden.
+
+Es gibt keine eigene Vereinfachung. Die Dateien `data/gebiete/<vnb_id>.geojson` sind auf einen
+kleinen Diff ausgelegt: immer ein MultiPolygon, 6 Nachkommastellen (etwa 0,1 m), ein Punkt je
+Zeile, Außenringe gegen und Löcher im Uhrzeigersinn, jeder Ring beginnt an seinem kleinsten Punkt,
+Löcher und Polygone sind sortiert. Gleiche Daten ergeben denselben Text, eine verschobene Grenze
+ändert nur ihre Zeilen. Abrufdatum, Zoomstufe, Kachel- und Punktzahl stehen getrennt in
+`data/gebiete.csv`. Der Lauf macht nach einem Abbruch weiter (`data/cache/grob/` und
+`gebiete.csv`), mit `--max-minuten` endet er sauber nach einem Zeitbudget.
 
 Veröffentlicht werden die Polygone als `daten/v1/gebiet/<vnb_id>.geojson`, dazu das Verzeichnis
 `daten/v1/gebiete.json` mit `vnb_id`, `name`, `bbox` und Pfad. Ein Client filtert über die bbox
 vor und prüft nur die passenden Polygone (Punkt-in-Polygon). In der SQLite steht dasselbe in der
 Tabelle `gebiet` mit Index auf der bbox.
 
+### Sicherheitsabstand
+
+Ein Standort muss dem richtigen Netzbetreiber zugeordnet werden. Weder die Kacheln noch die
+Daten der VNB bei vnbdigital sind an der Grenze auf den Meter verlässlich. Deshalb zählt beim
+Matching jeder VNB als Kandidat, dessen Netzgebiet näher als 25 m am Punkt (bzw. an der
+Geohash-Zelle) liegt. Liegt ein Hausanschluss nahe an einer Grenze, kommen beide VNB zurück, und
+der Nutzer wählt. Die SPA meldet zusätzlich, in welchem Gebiet der Punkt genau liegt.
+
 ### Stufe B: Verfeinern mit den Polygonen
 
 1. Nur Geohash-5-Zellen mit mehreren Kandidaten werden verfeinert.
 2. Jede der 32 Geohash-6-Unterzellen wird lokal mit den Polygonen geschnitten. Ein Netzgebiet
-   zählt, wenn es mindestens 2 % der Unterzelle bedeckt (gegen Randrauschen).
+   zählt, wenn es die Zelle berührt oder **näher als 25 m** an ihr liegt (Sicherheitsabstand).
+   An Grenzen bleiben so alle beteiligten VNB Kandidaten.
 3. Übernommen wird nur, was auch in Stufe A Kandidat ist (**Teilmenge der Stufe A**). Polygone
    anderer VNB meldet der Bericht als Hinweis auf eine Lücke im PLZ-Index.
 4. Hat kein Kandidat Fläche in der Unterzelle: Stufe A bleibt stehen (lieber zu viele als keiner).
