@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>vnbdigitaler – Netzbetreiber finden</title>
+    <meta
+      name="description"
+      content="Aus PLZ oder Standort die möglichen Verteilnetzbetreiber (Niederspannung) in Deutschland finden."
+    />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M9 1 3 9h4l-1 6 6-8H8z' fill='%23e8a317'/%3E%3C/svg%3E"
+    />
+  </head>
+  <body>
+    <header>
+      <h1>vnbdigitaler</h1>
+      <p class="unter">
+        Welcher Verteilnetzbetreiber ist für meinen Netzanschluss zuständig? Nur Niederspannung.
+      </p>
+      <nav><a href="./">Suche</a> · <a href="./api.html">API für Geräte</a></nav>
+    </header>
+
+    <main>
+      <section class="eingabe" aria-label="Suche">
+        <form id="plz-form" autocomplete="off">
+          <label for="plz">PLZ des Netzanschlusses</label>
+          <div class="zeile">
+            <input
+              id="plz"
+              name="plz"
+              inputmode="numeric"
+              pattern="\d{5}"
+              maxlength="5"
+              placeholder="z. B. 91058"
+              required
+            />
+            <button type="submit">Suchen</button>
+          </div>
+        </form>
+        <div class="oder">oder</div>
+        <div class="zeile">
+          <button id="standort" type="button">Meinen Standort verwenden</button>
+          <span class="leise">oder auf die Karte klicken</span>
+        </div>
+      </section>
+
+      <section id="ergebnis" aria-live="polite"></section>
+
+      <section class="karte-block" aria-label="Karte">
+        <div id="karte"></div>
+      </section>
+    </main>
+
+    <footer>
+      <p>
+        Daten: <strong>vnbdigitaler (the78mole), CC BY 4.0</strong>, aus
+        <a href="https://www.vnbdigital.de/">VNBdigital</a> und
+        <a href="https://www.geonames.org/">GeoNames</a> (CC BY 4.0).
+        <span id="stand"></span>
+        <a id="sqlite" href="./daten/vnbdigitaler.sqlite" download>SQLite herunterladen</a> ·
+        <a href="https://github.com/the78mole/vnbdigitaler">Quellcode (MIT)</a>
+      </p>
+      <p class="leise">
+        Ohne Gewähr. Bei mehreren Kandidaten steht der zuständige Netzbetreiber auf der
+        Stromrechnung oder im Netzanschlussvertrag.
+      </p>
+    </footer>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>

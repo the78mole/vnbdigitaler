@@ -1,0 +1,84 @@
+name: Daten aktualisieren
+
+# Vierteljährlich (und von Hand): vnbdigital abfragen, GPS-Index neu berechnen und die
+# Änderungen als Pull Request vorschlagen. Nach dem Merge baut release.yml Pages und Release.
+
+on:
+  schedule:
+    - cron: "17 2 2 1,4,7,10 *"
+  workflow_dispatch:
+    inputs:
+      plz:
+        description: "PLZ-Index aktualisieren (PLZ älter als N Tage, 0 = alle)"
+        type: string
+        default: "80"
+      vnb:
+        description: "Stammdaten scannen"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: crawl
+  cancel-in-progress: false
+
+jobs:
+  crawl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.1
+        with:
+          python-version: "3.12"
+      - run: uv sync --locked
+
+      - name: PLZ-Index
+        run: uv run vnbdigitaler --bericht bericht_plz.md plz --alter "${{ inputs.plz || '80' }}"
+        continue-on-error: true
+
+      - name: Stammdaten
+        if: ${{ github.event_name == 'schedule' || inputs.vnb }}
+        run: uv run vnbdigitaler --bericht bericht_vnb.md vnb --alter 0
+        continue-on-error: true
+
+      - name: Stammdaten für neue vnb_id
+        run: uv run vnbdigitaler vnb --fehlende
+
+      - name: Netzgebiete (Polygone)
+        run: uv run vnbdigitaler --bericht bericht_gebiete.md gebiete --alter 80
+        continue-on-error: true
+
+      - name: GPS-Index Stufe A und B aus den Netzgebieten
+        run: uv run vnbdigitaler --bericht bericht_geo.md geo --stufe-b
+
+      - name: Tests auf den neuen Daten
+        run: uv run pytest -q
+
+      - name: Bericht
+        run: |
+          {
+            echo "Automatischer Datenabruf von vnbdigital.de ($(date -I))."
+            echo
+            for f in bericht_plz.md bericht_vnb.md bericht_gebiete.md bericht_geo.md; do
+              [ -f "$f" ] && { echo "<details><summary>$f</summary>"; echo; cat "$f"; echo; echo "</details>"; echo; }
+            done
+          } > bericht.md
+          head -c 60000 bericht.md > pr_body.md
+          cat bericht.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: peter-evans/create-pull-request@v8
+        with:
+          branch: daten/aktualisierung
+          delete-branch: true
+          add-paths: |
+            data/*.csv
+            data/gebiete/*.geojson
+          commit-message: "data: Abruf vnbdigital ${{ github.run_id }}"
+          signoff: true
+          title: "data: Netzgebiet-Index aktualisiert"
+          body-path: pr_body.md
+          labels: daten

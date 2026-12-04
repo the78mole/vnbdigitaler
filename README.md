@@ -1,635 +1,242 @@
-# VNB Digitaler
+# vnbdigitaler
 
-[![Open in Coder](https://img.shields.io/badge/Open%20in-Coder-blue?style=for-the-badge&logo=data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMjQiIGhlaWdodD0iMjQiIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPHBhdGggZD0iTTIgMTJMMTIgMkwyMiAxMkwxMiAyMkwyIDEyWiIgc3Ryb2tlPSJ3aGl0ZSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+CjxwYXRoIGQ9Ik04IDEyTDE2IDEyIiBzdHJva2U9IndoaXRlIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPgo8L3N2Zz4K)](https://github.com/codespaces/new?hide_repo_select=true&ref=main&repo=vnbdigitaler&machine=basicLinux32gb&devcontainer_path=.devcontainer%2Fdevcontainer.json&location=WestEurope)
-
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
-[![PostgreSQL 16+](https://img.shields.io/badge/postgresql-16+-blue.svg)](https://www.postgresql.org/)
+[![Release und Pages](https://github.com/the78mole/vnbdigitaler/actions/workflows/release.yml/badge.svg)](https://github.com/the78mole/vnbdigitaler/actions/workflows/release.yml)
+[![Tests](https://github.com/the78mole/vnbdigitaler/actions/workflows/test.yml/badge.svg)](https://github.com/the78mole/vnbdigitaler/actions/workflows/test.yml)
+[![License: MIT](https://img.shields.io/badge/code-MIT-blue)](LICENSE)
+[![Data: CC BY 4.0](https://img.shields.io/badge/data-CC%20BY%204.0-lightgrey)](DATA_LICENSE)
+[![Renovate](https://img.shields.io/badge/renovate-enabled-brightgreen.svg)](https://renovatebot.com)
 [![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv)
-[![Streamlit](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://streamlit.io)
-[![Code style: black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
-[![Security: bandit](https://img.shields.io/badge/security-bandit-green.svg)](https://github.com/PyCQA/bandit)
-[![Pre-commit](https://img.shields.io/badge/pre--commit-enabled-brightgreen?logo=pre-commit)](https://github.com/pre-commit/pre-commit)
 
-Streamlit-Anwendung zur Verwaltung und Analyse von deutschen Verteilnetzbetreiber-Daten (VNB) mit PostgreSQL-Backend.
+Welcher Verteilnetzbetreiber ist für einen Netzanschluss zuständig? vnbdigitaler beantwortet das
+aus der **PLZ** oder einer **GPS-Position** für ganz Deutschland, nur für die **Niederspannung**.
+Ergebnis ist immer eine sortierte Liste von `vnb_id` ohne Doppelte:
 
-## 🚀 Quick Start
+- ein Eintrag: eindeutig,
+- mehrere: Kandidaten, der Nutzer wählt aus (der Name steht auf der Stromrechnung),
+- leer: unbekannt.
+
+`vnb_id` ist die ID von [VNBdigital](https://www.vnbdigital.de/), z. B. `179` = ESTW Erlangen,
+`1068` = Bayernwerk Netz. Mit ihr findet man die §14a-Netzentgelte in der
+[Par14a-Database](https://the78mole.github.io/Par14a-Database/).
+
+Es gibt keinen Server: Die Daten liegen als kleine JSON-Dateien („Pseudo-Datenbank“) auf GitHub
+Pages und als SQLite-Datei zum Herunterladen. Gedacht für die Par14a-Database,
+Wallbox-Oberflächen (Tinkerforge WARP4), Home Assistant, evcc und Menschen.
+
+## Nutzung im Browser
+
+**<https://the78mole.github.io/vnbdigitaler/>**
+
+- PLZ eingeben, oder
+- „Meinen Standort verwenden“ (Geolocation des Browsers), oder
+- auf die Karte klicken.
+
+Angezeigt werden Name und Website des Netzbetreibers, die Seiten zum Netzanschluss und zu den
+Technischen Anschlussbedingungen (TAB) laut vnbdigital und, wenn die Par14a-Database den
+Netzbetreiber kennt, das Preisblatt und die §14a-Netzentgelte. Direktlinks: `#plz=91058` oder `#punkt=49.2,11.6`.
+
+## Für Geräte: am besten über die PLZ
+
+Für Wallbox-Oberflächen (z. B. WARP4), evcc und ähnliche Geräte ist die **PLZ des
+Netzanschlusses der empfohlene Weg**: keine Standortfreigabe, keine Geometrie, eine kleine Datei.
+
+1. Nutzer gibt die PLZ ein, das Gerät lädt `daten/v1/plz/<plz>.json`.
+2. Ein Eintrag in `vnb_ids` (bei 91 % der PLZ): fertig.
+3. Mehrere Einträge (2, höchstens 3): Namen aus `vnb.json` (oder `vnb/<id>.json`) anzeigen, der
+   Nutzer wählt seinen Netzbetreiber (er steht auf der Stromrechnung). Die gewählte `vnb_id`
+   speichern.
+4. Leere Liste oder HTTP 404: unbekannt, Netzbetreiber über die Namenssuche in `vnb.json` wählen
+   lassen.
+
+Die GPS-Position ist eine **optionale Ergänzung** für Geräte, die ihren Standort ohnehin kennen
+(Home Assistant, Apps): über den Geohash-Index (eine Datei bis etwa 21 kB, keine Geometrie nötig)
+oder genauer über die Netzgebiet-Polygone (bbox-Verzeichnis plus GeoJSON).
+
+## Datenformat v1
+
+Basis-URL: `https://the78mole.github.io/vnbdigitaler/daten/v1/`
+
+| Pfad | Inhalt |
+|---|---|
+| `plz/<plz>.json` | `{"plz": "94469", "vnb_ids": ["135", "1068"], "stand": "2026-11-29"}` |
+| `geo/<geohash4>.json` | `{"<geohash5 oder 6>": ["1068"], …}`, alle Zellen einer Geohash-4-Kachel |
+| `vnb/<vnb_id>.json` | Stammdaten: `vnb_id, name, website, plz_sitz, ort_sitz, spannungsebenen, adresse, telefon, email, netzanschluss_url, tab_url, veroeffentlichungspflichtig, vnbdigital_url, abgerufen_am` |
+| `vnb.json` | `[{"vnb_id": "179", "name": "…"}, …]` für die Namenssuche |
+| `gebiete.json` | `[{"vnb_id", "name", "bbox": [w, s, o, n], "geojson": "gebiet/<vnb_id>.geojson"}, …]` |
+| `gebiet/<vnb_id>.geojson` | Netzgebiet (Niederspannung) als GeoJSON-Feature, WGS84 |
+| `meta.json` | Format, Version, Stand, Quellen, Lizenz, Kennzahlen |
+| `../vnbdigitaler.sqlite` | alles in einer SQLite-Datei (auch im Release) |
+
+Regeln:
+
+- `vnb_ids` ist sortiert und ohne Doppelte: reine Ziffern-IDs numerisch zuerst, danach die
+  neueren alphanumerischen IDs von vnbdigital (z. B. `errAw7zCn7jKMaxfy`) nach Codepunkt. Leere Liste oder HTTP 404 heißt
+  „unbekannt“.
+- **PLZ-Abfrage (empfohlen):** `plz/<plz>.json` laden, siehe oben.
+- **GPS-Abfrage (optional):** Geohash der Länge 6 bilden, Kachel mit den ersten 4 Zeichen laden,
+  erst den Geohash-6 nachsehen, dann die ersten 5 Zeichen.
+- **GPS mit Polygonen (optional, am genauesten):** `gebiete.json` laden, nur die VNB behalten, deren `bbox` den Punkt
+  enthält, deren GeoJSON laden und Punkt-in-Polygon prüfen. Die Polygone stammen aus den
+  Vektorkacheln der vnbdigital-Karte (Auflösung etwa 5–10 m, vereinfacht auf etwa 5 m).
+- `v1` ändert sich nur kompatibel (neue Felder sind möglich). Ein inkompatibles Format bekommt den
+  Pfad `v2`.
+- Daten ändern sich höchstens vierteljährlich. Bitte mit `If-None-Match` (ETag) neu laden statt
+  in einer Schleife abzufragen.
+
+Die [API-Seite](https://the78mole.github.io/vnbdigitaler/api.html) beschreibt das für
+Geräteentwickler: zuerst den PLZ-Weg, danach optional GPS mit Geohash-Code in JavaScript und C.
+
+### Beispiele
 
 ```bash
-# Entwicklungsumgebung mit DevContainer starten
-# Datenbank initialisieren
-uv run python scripts/init_database.py
-
-# Test-Daten einfügen (optional)
-uv run python scripts/seed_test_data.py
-
-# Anwendung starten
-uv run streamlit run streamlit_app.py
+curl -s https://the78mole.github.io/vnbdigitaler/daten/v1/plz/94469.json
+# {"plz":"94469","vnb_ids":["135","1068"],"stand":"2026-11-29"}
 ```
 
-## 📋 Überblick
+```python
+import json, urllib.request
 
-Diese Anwendung ermöglicht die Verwaltung und Analyse von:
+BASIS = "https://the78mole.github.io/vnbdigitaler/daten/v1/"
 
-- VNB-Daten und -Territorien mit PostgreSQL-Backend
-- Rollout-Quoten und -Berichte mit erweiterten Analytics
-- Smart Meter Ausbaupläne mit Geo-Daten
-- Geographische Visualisierungen mit JSONB-Service-Territorien
-- Datenqualitäts-Tracking und Import-Logs
 
-## 🛠️ Entwicklung
+def laden(pfad):
+    return json.load(urllib.request.urlopen(BASIS + pfad))
 
-### Voraussetzungen
 
-- Python 3.11+
-- PostgreSQL 16+ (automatisch via DevContainer verfügbar)
-- uv (Package Manager)
-- Docker/DevContainer Support
+def kandidaten(plz):
+    """PLZ → [(vnb_id, name), …]; ein Eintrag = eindeutig, mehrere = Nutzer wählt."""
+    namen = {v["vnb_id"]: v["name"] for v in laden("vnb.json")}
+    try:
+        ids = laden(f"plz/{plz}.json")["vnb_ids"]
+    except urllib.error.HTTPError:
+        ids = []
+    return [(i, namen.get(i, i)) for i in ids]
 
-### DevContainer Setup
 
-Das Projekt nutzt einen DevContainer mit integrierten PostgreSQL und uv Features:
-
-```bash
-# DevContainer öffnen (VS Code)
-# PostgreSQL läuft automatisch auf Port 5432
-# Datenbank: vnbdigitaler
-# User: postgres (ohne Passwort für Entwicklung)
+print(kandidaten("94469"))  # [('135', 'Stadtwerke Deggendorf GmbH'), ('1068', 'Bayernwerk Netz GmbH')]
 ```
 
-### Manuelle Entwicklungsumgebung
+Optional über die GPS-Position (Geohash-Index):
+
+```python
+A = "0123456789bcdefghjkmnpqrstuvwxyz"
+
+
+def geohash(lat, lon, n=6):
+    la, lo, s, bit, v, even = [-90, 90], [-180, 180], "", 0, 0, True
+    while len(s) < n:
+        r, x = (lo, lon) if even else (la, lat)
+        m = (r[0] + r[1]) / 2
+        v = v * 2 + (x >= m)
+        r[0 if x >= m else 1] = m
+        even, bit = not even, bit + 1
+        if bit == 5:
+            s, bit, v = s + A[v], 0, 0
+    return s
+
+
+def vnb_ids(lat, lon):
+    g = geohash(lat, lon)
+    kachel = laden(f"geo/{g[:4]}.json")
+    return kachel.get(g) or kachel.get(g[:5]) or []
+
+
+print(vnb_ids(49.2, 11.6))  # ['1068']
+```
+
+```sql
+-- vnbdigitaler.sqlite
+SELECT plz, vnb_id, name, website FROM plz_netzbetreiber WHERE plz = '94469';
+SELECT vnb_id FROM geo_vnb WHERE geohash IN ('u28pzu', 'u28pz');  -- erst 6, dann 5 Zeichen
+```
+
+```sql
+-- Netzgebiete, deren bbox den Punkt enthält (danach Punkt-in-Polygon auf geojson)
+SELECT vnb_id, geojson FROM gebiet WHERE 11.6 BETWEEN bbox_w AND bbox_o AND 49.2 BETWEEN bbox_s AND bbox_n;
+```
+
+Tabellen: `vnb`, `plz`, `plz_vnb`, `geo_vnb`, `gebiet` (bbox und GeoJSON je VNB), `meta`, dazu die
+Sicht `plz_netzbetreiber`.
+
+## Wie der Index entsteht
+
+Details im [Konzept](docs/KONZEPT.md). Kurz:
+
+1. **Stammdaten** (`vnbdigitaler vnb`): Die Liste aller Netzbetreiber kommt aus `vnb_vnbs`
+   (eine Abfrage), danach je VNB die Stammdaten. `--scan` probiert stattdessen die IDs durch.
+2. **PLZ-Index** (`vnbdigitaler plz`): Jede PLZ aus GeoNames wird in vnbdigital gesucht; für jeden
+   Treffer kommen die Netzbetreiber (Niederspannung) und das umschließende Rechteck (`bbox`) der
+   PLZ-Fläche.
+3. **Netzgebiete** (`vnbdigitaler gebiete`): Die Karte von vnbdigital lädt die Netzgebiete auch
+   als Vektorkacheln. Je VNB werden die Kacheln über seine bbox geladen und die
+   Niederspannungsflächen zu einem Polygon zusammengesetzt (`data/gebiete/<vnb_id>.geojson`).
+4. **GPS-Index** (`vnbdigitaler geo`):
+   - Stufe A: Für jede Geohash-5-Zelle die Vereinigung der `vnb_id` aller PLZ, deren `bbox` die
+     Zelle schneidet. Eine sichere Obermenge, ohne zusätzliche Abfragen.
+   - Stufe B (`--stufe-b`): Zellen mit mehreren Kandidaten werden in Geohash-6-Unterzellen
+     geteilt und lokal mit den Netzgebiet-Polygonen geschnitten, ohne weitere Abfragen.
+     Übernommen wird nur eine Teilmenge der Stufe A.
+5. **Build** (`vnbdigitaler build`): Pseudo-Datenbank v1 und SQLite.
+
+Die CSV-Dateien in [`data/`](data/) sind die Quelle der Wahrheit:
+
+| Datei | Spalten |
+|---|---|
+| `vnb.csv` | `vnb_id, name, website, plz_sitz, ort_sitz, spannungsebenen, adresse, telefon, email, netzanschluss_url, tab_url, veroeffentlichungspflichtig, abgerufen_am` |
+| `plz.csv` | `plz, ort, bbox_w, bbox_s, bbox_o, bbox_n, abgerufen_am` (leeres `bbox`: vnbdigital kennt die PLZ nicht) |
+| `plz_vnb.csv` | `plz, vnb_id` |
+| `geo_vnb.csv` | `geohash, vnb_ids` (`\|`-Liste), `stufe` (`A`/`B`) |
+| `gebiete/<vnb_id>.geojson` | Netzgebiet (Niederspannung) je VNB |
+
+Nur die Netzgebiete und den GPS-Index erneuert der von Hand startbare Workflow
+[`gebiete.yml`](.github/workflows/gebiete.yml) (Polygon-Abruf etwa 35 Minuten, dann Stufe B,
+Tests und ein Pull Request).
+
+Vierteljährlich (und von Hand startbar) holt der Workflow
+[`crawl.yml`](.github/workflows/crawl.yml) die Daten neu und legt einen Pull Request mit einem
+Bericht über neue, weggefallene und geänderte Zuordnungen an. Nach dem Merge baut
+[`release.yml`](.github/workflows/release.yml) Pages und ein Release mit der SQLite-Datei.
+
+Der Crawler fragt höchstens etwa 1,7-mal pro Sekunde, nie parallel, mit dem User-Agent
+`vnbdigitaler/<version> (+https://github.com/the78mole/vnbdigitaler)`, und macht nach einem
+Abbruch weiter.
+
+## Entwicklung
 
 ```bash
-# Repository klonen
-git clone https://github.com/the78mole/vnbdigitaler.git
-cd vnbdigitaler
-
-# Dependencies installieren
 uv sync
-
-# PostgreSQL-Server starten (falls nicht via DevContainer)
-# Umgebungsvariablen setzen
-export DATABASE_URL="postgresql+asyncpg://postgres@localhost:5432/vnbdigitaler"
-export POSTGRES_USER="postgres"
-export POSTGRES_DB="vnbdigitaler"
-
-# Datenbank initialisieren
-uv run python scripts/init_database.py
-
-# Entwicklungsserver starten
-uv run streamlit run streamlit_app.py
+uv run pytest --cov                 # Tests ohne Netz, inkl. Datenprüfung und Stichproben
+uv run vnbdigitaler plz --nur 91058,94469
+uv run vnbdigitaler plz             # alle PLZ, ca. 3–4 h
+uv run vnbdigitaler vnb             # Stammdaten aller ca. 800 VNB, ca. 10 min
+uv run vnbdigitaler geo             # Stufe A und Zusammenführen
+uv run vnbdigitaler gebiete         # Netzgebiete als Polygone, ca. 1 h, macht nach Abbruch weiter
+uv run vnbdigitaler geo --stufe-b   # Stufe B aus den Polygonen, wenige Minuten, ohne Abfragen
+uv run vnbdigitaler build           # nach web/public/daten
 ```
-
-## 🗄️ Datenbank-Schema
-
-### PostgreSQL-Features
-
-Das System nutzt erweiterte PostgreSQL-Features:
-
-- **JSONB-Spalten**: Flexible Speicherung von Metadaten und GeoJSON-Territorien
-- **Full-Text-Search**: Deutsche Volltextsuche in Unternehmensdaten
-- **Trigram-Suche**: Ähnlichkeitssuche für Unternehmensnamen
-- **Performance-Indices**: Optimierte Abfragen für große Datensätze
-- **Change Tracking**: Vollständiges Auditing aller Datenänderungen
-
-### Haupttabellen
-
-- `bdew_companies`: BDEW-Unternehmensdaten mit JSONB-Territorien
-- `bdew_import_logs`: Erweiterte Import-Logs mit Metadaten
-- `bdew_validation_rules`: Flexible Validierungsregeln
-- `bdew_data_history`: Change-Tracking für Auditing
-
-### Datenbank-Operationen
 
 ```bash
-# Datenbank zurücksetzen
-uv run python scripts/init_database.py
-
-# Test-Daten laden
-uv run python scripts/seed_test_data.py
-
-# Datenbank-Status prüfen
-psql postgresql://postgres@localhost:5432/vnbdigitaler -c "\dt"
+cd web
+npm ci
+npm run dev        # SPA lokal, braucht vorher "vnbdigitaler build"
+npm test
 ```
 
-## 🏗️ Architektur
-
-### Repository Pattern
-
-Das System verwendet das Repository-Pattern für Datenzugriff:
-
-```python
-from database import DatabaseManager
-from repositories.bdew import BDEWRepository
-
-# Async Database Operations
-async with DatabaseManager().get_session() as session:
-    repo = BDEWRepository(session)
-    companies = await repo.search_companies_fulltext("München")
-```
-
-### Async/Sync Support
-
-- **Async**: Für Performance-kritische Operationen
-- **Sync**: Für einfache Streamlit-Integration
-- **Connection Pooling**: Automatische Verbindungsoptimierung
-
-## 🔍 Erweiterte Features
-
-### Full-Text-Suche
-
-```python
-# Deutsche Volltextsuche
-companies = await repo.search_companies_fulltext(
-    search_term="Stadtwerke München",
-    min_quality_score=80
-)
-```
-
-### Geo-Queries
-
-```python
-# Unternehmen in geografischer Nähe
-nearby = await repo.find_companies_by_location(
-    latitude=48.1351,
-    longitude=11.5820,
-    radius_km=50
-)
-```
-
-### JSONB-Operationen
-
-```python
-# Service-Territory mit GeoJSON speichern
-await repo.update_service_territory(
-    company_id=company.id,
-    geojson_data={
-        "type": "Feature",
-        "geometry": {...},
-        "properties": {...}
-    }
-)
-```
-
-### Change Tracking
-
-```python
-# Datenänderungen verfolgen
-await repo.track_data_change(
-    company_id=company.id,
-    change_type="UPDATE",
-    old_values=old_data,
-    new_values=new_data,
-    changed_by="user@example.com"
-)
-```
-
-## 📊 Datenqualität
-
-### Qualitäts-Scoring
-
-Das System berechnet automatisch Datenqualitäts-Scores basierend auf:
-
-- Vollständigkeit der Pflichtfelder
-- Validität von Email/Telefon/Website
-- Verfügbarkeit von Geo-Koordinaten
-- Konsistenz der Adressdaten
-
-### Analytics
-
-```python
-# Qualitätsverteilung abrufen
-stats = await repo.get_quality_distribution()
-# {
-#   "total_companies": 1500,
-#   "average_quality_score": 85.2,
-#   "high_quality_count": 1200,
-#   "with_coordinates_count": 1350
-# }
-```
-
-## 📚 Dokumentation
-
-Die ausführliche Dokumentation befindet sich im [`docs/`](docs/) Verzeichnis.
-
-## 📄 Lizenz
-
-MIT License - siehe [LICENSE](LICENSE) Datei.
-
-Helft also alle mit und steuert Daten über GitHub Pull-Requests bei.
-
-Dieser Service basiert auf der kostenlosen Version von Streamlit.
-
-[![Streamlit App](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://movies-dataset-template.streamlit.app/)
-
-### Auf dem eigenen Rechner ausführen
-
-1. uv installieren
-
-   ```bash
-   # macOS/Linux
-   curl -LsSf https://astral.sh/uv/install.sh | sh
-
-   # Windows
-   powershell -c "irm https://astral.sh/uv/install.ps1 | iex"
-   ```
-
-2. Dependencies installieren
-
-   ```bash
-   uv sync
-   ```
-
-3. App starten
-
-   ```bash
-   uv run streamlit run streamlit_app.py
-   ```
-
-## 🤖 BNetzA Smart Meter Tools
-
-Das Projekt enthält automatisierte Tools zum Download und zur Analyse von BNetzA Smart Meter Daten:
-
-### Tools Übersicht
-
-1. **`01_download_bnetza_data.py`** - Lädt BNetzA Artikel-Seite herunter und extrahiert Excel-URLs
-2. **`02_find_roll_out_report.py`** - Verwendet KI zur Identifikation von Roll-Out-Quoten-Berichten
-
-### Automatisierte GitHub Actions Workflows
-
-Das Projekt nutzt eine modulare GitHub Actions Architektur für automatisierte Datenaktualisierungen:
-
-#### 🔄 Central Data Update
-
-- **Zeitplan**: Täglich um 6:00 UTC (8:00 CEST)
-- **Manuell**: Über GitHub Actions Workflow Dispatch
-- **Orchestriert**: Alle automatisierten Datenaktualisierungen
-
-#### 📊 Rollout Update System
-
-Modulare Architektur mit spezialisierten Workflows:
-
-- **`reusable-rollout-update.yml`** - Hauptkoordinator für BNetzA Rollout-Daten
-  - **`reusable-rollout-company-update.yml`** - Company Matching & Management
-  - **`reusable-rollout-quota-update.yml`** - Rollout-Quoten-Verarbeitung
-
-#### 🛠️ Supporting Scripts
-
-- **`.github/scripts/check_reports.py`** - BNetzA Report-Überprüfung
-- **`.github/scripts/enhanced_update.py`** - Erweiterte Update-Verarbeitung
-- **`.github/scripts/extract_stats.py`** - Statistik-Extraktion
-- **`.github/scripts/format_companies.py`** - Company-Listen-Formatierung
-
-#### 📋 Features
-
-- ✅ **Automatische Datenaktualisierung** aus BNetzA Quellen
-- ✅ **String-basiertes Company Matching** (in Entwicklung)
-- ✅ **Detaillierte Berichterstattung** mit GitHub Actions Summaries
-- ✅ **Fehlerbehandlung** mit automatischen Issue-Erstellungen
-- ✅ **Modulare Architektur** für einfache Wartung und Tests
-- ✅ **Semantic Versioning** mit automatischen Releases
-
-#### 🏷️ Automatic Releases
-
-Das System erstellt automatisch semantische Versionen basierend auf Commit-Messages:
-
-- **Major Releases** (v1.x.x → v2.0.0): Breaking Changes mit `!` oder `BREAKING CHANGE`
-- **Minor Releases** (v1.2.x → v1.3.0): Features mit `feat:`, `fix:`, `refactor:`
-- **Patch Releases** (v1.2.3 → v1.2.4): Dokumentation, Wartung, Tests
-
-**Release Contents:**
-
-- 📊 Excel-Dateien (Original BNetzA-Berichte)
-- 📄 CSV-Dateien (Konvertierte Daten für API-Integration)
-- 📋 JSON-Zusammenfassungen (Metadaten und Statistiken)
-- 📝 Automatische Release-Notes mit Update-Details
-
-Siehe: [Semantic Versioning Guide](.github/SEMANTIC_VERSIONING.md)
-
-Weitere Details: [GitHub Actions Architecture Documentation](docs/GITHUB_ACTIONS_ARCHITECTURE.md)
-
-### Verwendung
-
-```bash
-# 1. BNetzA Daten herunterladen
-uv run tools/01_download_bnetza_data.py
-
-# 2. Roll-Out-Bericht mit KI identifizieren
-uv run tools/02_find_roll_out_report.py
-
-# Oder direkt mit Pipeline:
-uv run tools/01_download_bnetza_data.py && uv run tools/02_find_roll_out_report.py
-```
-
-### Konfiguration
-
-Die Tools verwenden das `tmp/` Verzeichnis im Workspace für temporäre Dateien:
-
-- Downloads werden nach `tmp/bnetza_download_YYYYMMDD_HHMMSS/` gespeichert
-- Automatische Erkennung der neuesten Download-Session
-- Persistent und nachvollziehbar (nicht randomisiert wie system temp)
-
-Für KI-Features siehe: [`docs/API_KEY_SETUP.md`](docs/API_KEY_SETUP.md)
-
-## Datenherkunft
-
-Die Daten stammen von der Bundesnetzagentur und den Preisblättern der einzelnen Netzbetreiber:
-
-- [BNetzA iMSys Rollout Report](https://www.bundesnetzagentur.de/DE/Fachthemen/ElektrizitaetundGas/NetzzugangMesswesen/Mess-undZaehlwesen/iMSys/artikel.html).
-- [Netzbetreibernummern](https://bdew-codes.de/Codenumbers/ElectricityGridOperatorCodes/ElectricityGridCodeNumbers)
-
-# Datenimport
-
-## Verteilnetzbetreiber
-
-Der Datenimport der Netzbetreibernummern erfolgt einfach über den Download des Excel-Files (siehe Netzbetreibernummern oben), Copy-Paste in eine Textdate (Tabulator-separiert) und dann ein ausführen des Helfer Skripts:
-
-```bash
-python tools/convert_vnbtsv_to_pgsql.py "tab-seperated-file" > tmp_out.pgsql
-```
-
-Den Text dann einfach als Statement in PostgreSQL ausführen (z.B. im SQL-Editor im Neon-Projekt). Sollten sich die Daten einer Verteilnetzbetreibernummer ändern, werden diese aktualisiert. Bei gleichen Betreibern für verschiedene Betreibernummern erfolgt eine Warnung bei der Konvertierung. Doppelte VNB-Nummern werden ignoriert und ebenfalls eine Warnung ausgegeben.
-
-## Rollout-Quoten
-
-Die Rollout-Quoten werden automatisch über GitHub Actions verwaltet:
-
-### 🤖 Automatisierte Verarbeitung
-
-- **Entdeckung**: Neue BNetzA-Berichte werden automatisch erkannt und heruntergeladen
-- **Verarbeitung**: Excel-Dateien werden zu CSV konvertiert und in die Datenbank importiert
-- **Company-Matching**: BNetzA-Unternehmen werden automatisch mit BDEW-Einträgen abgeglichen
-- **Aktualisierung**: Quartalsweise Aktualisierung der Rollout-Quoten in der Datenbank
-
-### 📊 Status-Kategorien
-
-Nach der Verarbeitung werden Unternehmen in folgende Kategorien eingeordnet:
-
-- **Up-to-date**: Unternehmen mit aktuellen Daten (keine Änderung gegenüber vorherigem Lauf)
-- **Updated**: Unternehmen mit geänderten Rollout-Quoten
-- **New**: Neu hinzugekommene Unternehmen in den BNetzA-Berichten
-- **Not in current report**: Unternehmen, die im aktuellen Bericht nicht mehr enthalten sind
-
-### � Workflow-Konfiguration
-
-Die Automatisierung läuft über GitHub Actions Workflows in `.github/workflows/`:
-
-- `reusable-rollout-update.yml` - Hauptkoordinator
-- `reusable-rollout-quota-update.yml` - Rollout-Quoten-Verarbeitung
-- `reusable-rollout-company-update.yml` - Company-Matching
-
-Manuelle Ausführung über die GitHub Actions Weboberfläche möglich.
-
-## 🏭 BDEW-Integration (Phase 2)
-
-Die BDEW-Integration ermöglicht die automatisierte Verarbeitung und Verwaltung von BDEW-Unternehmensdaten mit vollständiger Pipeline-Unterstützung.
-
-### 📊 Verfügbare Module
-
-- **Database Models**: SQLAlchemy-basierte Datenbankmodelle für BDEW-Daten
-- **Repository Pattern**: Strukturierte Datenzugriffsmuster mit CRUD-Operationen
-- **Import Pipeline**: 4-stufige Verarbeitungspipeline für BDEW-Datenimporte
-- **Validierung**: Umfassende Datenvalidierung und Qualitätsprüfung
-
-### 🛠️ Manuelle Verwendung
-
-#### 1. Python-Umgebung vorbereiten
-
-```bash
-# Dependencies installieren und Shell aktivieren
-uv sync
-uv shell
-```
-
-#### 2. BDEW-Pipeline ausführen
-
-```python
-import asyncio
-from src.pipelines.core import PipelineManager
-from src.pipelines.bdew_import import BDEWImportPipeline
-
-async def run_bdew_import():
-    """BDEW-Daten importieren und verarbeiten"""
-
-    # Pipeline-Manager initialisieren
-    manager = PipelineManager()
-
-    # BDEW-Import-Pipeline erstellen
-    pipeline = BDEWImportPipeline()
-
-    # Pipeline ausführen
-    context = {
-        'source_file': 'data/bdew_companies.csv',  # Pfad zur BDEW-Datei
-        'validation_rules': {
-            'require_name': True,
-            'require_location': True,
-            'max_name_length': 200
-        }
-    }
-
-    result = await manager.execute_pipeline(pipeline, context)
-
-    if result.success:
-        print(f"✅ Import erfolgreich: {result.metadata}")
-    else:
-        print(f"❌ Import fehlgeschlagen: {result.error}")
-
-# Pipeline ausführen
-asyncio.run(run_bdew_import())
-```
-
-#### 3. Repository für Datenzugriff verwenden
-
-```python
-from src.repositories.bdew import BDEWRepository
-from src.database import get_session
-
-def search_companies():
-    """BDEW-Unternehmen durchsuchen"""
-
-    with get_session() as session:
-        repo = BDEWRepository(session)
-
-        # Alle Unternehmen abrufen
-        all_companies = repo.get_all()
-        print(f"Gefunden: {len(all_companies)} Unternehmen")
-
-        # Nach Namen suchen
-        search_results = repo.search_by_name("Stadtwerke")
-        print(f"Stadtwerke gefunden: {len(search_results)}")
-
-        # Nach PLZ filtern
-        regional_companies = repo.get_by_postal_code("80333")
-        print(f"München (80333): {len(regional_companies)} Unternehmen")
-
-        # Datenqualität prüfen
-        quality_stats = repo.get_data_quality_stats()
-        print(f"Qualität: {quality_stats}")
-
-search_companies()
-```
-
-#### 4. Direkte Datenbankoperationen
-
-```python
-from src.models.bdew import BDEWCompany
-from src.database import get_session
-
-def manual_data_operations():
-    """Manuelle Datenbankoperationen"""
-
-    with get_session() as session:
-        # Neues Unternehmen erstellen
-        new_company = BDEWCompany(
-            name="Beispiel Stadtwerke GmbH",
-            bdew_id="12345",
-            street="Musterstraße 1",
-            postal_code="12345",
-            city="Musterstadt",
-            phone="+49 123 456789",
-            email="info@beispiel-stadtwerke.de",
-            website="https://www.beispiel-stadtwerke.de"
-        )
-
-        session.add(new_company)
-        session.commit()
-        print(f"✅ Unternehmen erstellt: {new_company.id}")
-
-        # Unternehmen suchen und aktualisieren
-        company = session.query(BDEWCompany).filter_by(bdew_id="12345").first()
-        if company:
-            company.phone = "+49 123 456790"  # Telefonnummer aktualisieren
-            session.commit()
-            print(f"✅ Unternehmen aktualisiert: {company.name}")
-
-        # Batch-Operations
-        companies_in_berlin = session.query(BDEWCompany).filter(
-            BDEWCompany.city.ilike("%Berlin%")
-        ).all()
-        print(f"Berlin: {len(companies_in_berlin)} Unternehmen")
-
-manual_data_operations()
-```
-
-#### 5. Datenvalidierung und -bereinigung
-
-```python
-from src.pipelines.bdew_import import BDEWValidationStep
-from src.models.bdew import BDEWValidationRule
-
-def validate_data():
-    """Datenvalidierung durchführen"""
-
-    # Validierungsregeln definieren
-    rules = [
-        BDEWValidationRule(
-            field_name="name",
-            rule_type="required",
-            rule_value="true"
-        ),
-        BDEWValidationRule(
-            field_name="email",
-            rule_type="format",
-            rule_value="email"
-        )
-    ]
-
-    # Validierung ausführen
-    validator = BDEWValidationStep()
-
-    sample_data = {
-        'name': 'Test Stadtwerke',
-        'email': 'invalid-email',  # Ungültiges Format
-        'city': 'Teststadt'
-    }
-
-    is_valid, errors = validator.validate_record(sample_data, rules)
-
-    if is_valid:
-        print("✅ Daten sind valide")
-    else:
-        print(f"❌ Validierungsfehler: {errors}")
-
-validate_data()
-```
-
-#### 6. Import-Logs und Monitoring
-
-```python
-from src.models.bdew import BDEWImportLog
-from src.database import get_session
-from datetime import datetime, timedelta
-
-def check_import_status():
-    """Import-Status und -Logs überprüfen"""
-
-    with get_session() as session:
-        # Letzte Imports anzeigen
-        recent_imports = session.query(BDEWImportLog).filter(
-            BDEWImportLog.timestamp >= datetime.now() - timedelta(days=7)
-        ).order_by(BDEWImportLog.timestamp.desc()).all()
-
-        print(f"Imports der letzten 7 Tage: {len(recent_imports)}")
-
-        for import_log in recent_imports[:5]:  # Top 5 anzeigen
-            status = "✅" if import_log.success else "❌"
-            print(f"{status} {import_log.timestamp}: {import_log.records_processed} Datensätze")
-            if import_log.error_message:
-                print(f"   Fehler: {import_log.error_message}")
-
-        # Erfolgsstatistiken
-        total_imports = len(recent_imports)
-        successful_imports = len([log for log in recent_imports if log.success])
-        success_rate = (successful_imports / total_imports * 100) if total_imports > 0 else 0
-
-        print(f"Erfolgsrate: {success_rate:.1f}% ({successful_imports}/{total_imports})")
-
-check_import_status()
-```
-
-### 🧪 Tests ausführen
-
-```bash
-# Alle BDEW-Tests ausführen
-uv run python -m pytest tests/test_bdew_integration.py -v
-
-# Spezifische Test-Kategorien
-uv run python -m pytest tests/test_bdew_integration.py::TestBDEWRepository -v
-uv run python -m pytest tests/test_bdew_integration.py::TestBDEWSearch -v
-
-# Mit Coverage-Report
-uv run python -m pytest tests/test_bdew_integration.py --cov=src.repositories.bdew --cov=src.models.bdew
-```
-
-### 📁 Verzeichnisstruktur
-
-```
-src/
-├── models/
-│   └── bdew.py              # SQLAlchemy-Datenbankmodelle
-├── repositories/
-│   └── bdew.py              # Repository-Pattern für Datenzugriff
-└── pipelines/
-    └── bdew_import.py       # 4-stufige Import-Pipeline
-
-tests/
-└── test_bdew_integration.py # Umfassende Test-Suite
-```
-
-### 🔧 Konfiguration
-
-Die BDEW-Integration nutzt die Standard-Datenbankverbindung:
-
-```python
-# In src/database.py konfiguriert
-DATABASE_URL = "postgresql://user:password@localhost/vnbdigitaler"
-```
-
-Für lokale Entwicklung wird automatisch SQLite verwendet (siehe Tests).
-
-```
-
-```
-
-# GitHub Actions Test Fix
+`pre-commit install` richtet Ruff, ESLint und Prettier ein (ESLint/Prettier brauchen vorher
+`npm --prefix web ci`). `--commit N` beim Crawler committet alle N Zwischenstände `data/`
+(mit `Signed-off-by`).
+
+## Lizenzen und Namensnennung
+
+- **Code:** [MIT](LICENSE).
+- **Daten** (`data/`, die Dateien unter `daten/v1/`, `vnbdigitaler.sqlite`):
+  [CC BY 4.0](DATA_LICENSE). Bitte nennen:
+  **„vnbdigitaler (the78mole), CC BY 4.0“**, Quellen
+  [vnbdigital.de](https://www.vnbdigital.de/) und [GeoNames](https://www.geonames.org/)
+  (CC BY 4.0).
+- Kartenkacheln in der SPA: © [OpenStreetMap](https://www.openstreetmap.org/copyright)-Mitwirkende.
+
+Die Daten sind ohne Gewähr. Verbindlich ist, was der Netzbetreiber selbst veröffentlicht.
+
+Die frühere Streamlit/PostgreSQL-Version liegt im Tag `legacy-streamlit`.

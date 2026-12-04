@@ -1,0 +1,77 @@
+name: Netzgebiete aktualisieren
+
+# Manuell: Netzgebiet-Polygone (Niederspannung) aus den Vektorkacheln von vnbdigital laden,
+# daraus den GPS-Index (Stufe A und B) neu berechnen und die Änderungen als Pull Request
+# vorschlagen. Für alle ~800 VNB dauert der Abruf etwa 35 Minuten, Stufe B unter einer Minute.
+# Der vierteljährliche Lauf in crawl.yml macht dasselbe nach PLZ- und Stammdatenabruf.
+
+on:
+  workflow_dispatch:
+    inputs:
+      alter:
+        description: "Netzgebiete neu laden, die älter als so viele Tage sind (0 = alle)"
+        type: string
+        default: "0"
+      nur:
+        description: "nur diese vnb_id, durch Komma getrennt (leer = alle mit Niederspannung)"
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: crawl
+  cancel-in-progress: false
+
+jobs:
+  gebiete:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.1
+        with:
+          python-version: "3.12"
+      - run: uv sync --locked
+
+      - name: Netzgebiete laden
+        env:
+          ALTER: ${{ inputs.alter }}
+          NUR: ${{ inputs.nur }}
+        run: |
+          args=(--alter "${ALTER:-0}")
+          [ -n "$NUR" ] && args+=(--nur "$NUR")
+          uv run vnbdigitaler --bericht bericht_gebiete.md gebiete "${args[@]}"
+
+      - name: GPS-Index Stufe A und B aus den Netzgebieten
+        run: uv run vnbdigitaler --bericht bericht_geo.md geo --stufe-b
+
+      - name: Tests auf den neuen Daten
+        run: uv run pytest -q
+
+      - name: Bericht
+        run: |
+          {
+            echo "Netzgebiete aus den Vektorkacheln von vnbdigital.de neu geladen ($(date -I))."
+            echo
+            echo "<details><summary>Netzgebiete</summary>"; echo; cat bericht_gebiete.md; echo; echo "</details>"
+            echo
+            echo "<details><summary>GPS-Index</summary>"; echo; cat bericht_geo.md; echo; echo "</details>"
+          } > bericht.md
+          head -c 60000 bericht.md > pr_body.md
+          cat bericht.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: peter-evans/create-pull-request@v8
+        with:
+          branch: daten/netzgebiete
+          delete-branch: true
+          add-paths: |
+            data/geo_vnb.csv
+            data/gebiete/*.geojson
+          commit-message: "data: Netzgebiete und GPS-Index neu berechnet (${{ github.run_id }})"
+          signoff: true
+          title: "data: Netzgebiete und GPS-Index aktualisiert"
+          body-path: pr_body.md
+          labels: daten
