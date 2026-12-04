@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.1
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: "3.12"
       - run: uv sync --locked
@@ -64,7 +64,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.1
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: "3.12"
       - uses: actions/setup-node@v7
